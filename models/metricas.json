@@ -1,0 +1,496 @@
+{
+  "version_sklearn": "1.9.1",
+  "combinacion": {
+    "peso_suelo": 0.6,
+    "peso_ambiental": 0.4,
+    "umbral": 0.5
+  },
+  "suelo": {
+    "features": [
+      "soil_moisture",
+      "temperature",
+      "air_humidity"
+    ],
+    "n_train": 2400,
+    "n_test": 600,
+    "pct_riego": 0.523,
+    "mejores_hiperparametros": {
+      "n_estimators": 300,
+      "min_samples_split": 5,
+      "min_samples_leaf": 2,
+      "max_features": null,
+      "max_depth": 20,
+      "class_weight": "balanced"
+    },
+    "cv": {
+      "f2": 0.9995,
+      "f2_train": 0.9997,
+      "recall": 1.0,
+      "f1": 0.9988,
+      "accuracy": 0.9988
+    },
+    "tiempo_busqueda_s": 10.7,
+    "test": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "f2": 1.0,
+      "roc_auc": 1.0,
+      "pr_auc": 1.0
+    },
+    "matriz_confusion": {
+      "TN": 286,
+      "FP": 0,
+      "FN": 0,
+      "TP": 314
+    },
+    "importancia_gini": {
+      "soil_moisture": 0.9981,
+      "temperature": 0.0001,
+      "air_humidity": 0.0018
+    },
+    "importancia_permutacion": {
+      "soil_moisture": 0.4774,
+      "temperature": 0.0,
+      "air_humidity": 0.0
+    },
+    "comparacion": {
+      "Base (clase mayoritaria)": {
+        "cv": {
+          "accuracy": 0.5229,
+          "precision": 0.5229,
+          "recall": 1.0,
+          "f1": 0.6867
+        },
+        "test": {
+          "accuracy": 0.5233,
+          "precision": 0.5233,
+          "recall": 1.0,
+          "f1": 0.6871,
+          "f2": 0.8459
+        }
+      },
+      "Regresión logística": {
+        "cv": {
+          "accuracy": 0.9975,
+          "precision": 0.9976,
+          "recall": 0.9976,
+          "f1": 0.9976
+        },
+        "test": {
+          "accuracy": 0.9983,
+          "precision": 0.9968,
+          "recall": 1.0,
+          "f1": 0.9984,
+          "f2": 0.9994
+        }
+      },
+      "KNN (k=5)": {
+        "cv": {
+          "accuracy": 0.9812,
+          "precision": 0.9802,
+          "recall": 0.9841,
+          "f1": 0.9821
+        },
+        "test": {
+          "accuracy": 0.9883,
+          "precision": 0.9936,
+          "recall": 0.9841,
+          "f1": 0.9888,
+          "f2": 0.986
+        }
+      },
+      "Árbol de decisión": {
+        "cv": {
+          "accuracy": 0.9979,
+          "precision": 0.9976,
+          "recall": 0.9984,
+          "f1": 0.998
+        },
+        "test": {
+          "accuracy": 0.9983,
+          "precision": 1.0,
+          "recall": 0.9968,
+          "f1": 0.9984,
+          "f2": 0.9975
+        }
+      },
+      "Random Forest": {
+        "cv": {
+          "accuracy": 0.9988,
+          "precision": 0.9976,
+          "recall": 1.0,
+          "f1": 0.9988
+        },
+        "test": {
+          "accuracy": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "f2": 1.0
+        }
+      }
+    },
+    "regla_umbral": {
+      "variable": "soil_moisture",
+      "umbral": 681.99,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "f2": 1.0
+    },
+    "estadisticas": {
+      "soil_moisture": {
+        "media": 661.5269,
+        "desv": 186.3363,
+        "cortes": [
+          314.5110162,
+          399.85313901999996,
+          471.57157544000006,
+          538.44100813,
+          607.74572798,
+          667.96981005,
+          729.1707853600002,
+          785.9081356200002,
+          849.1052337599999,
+          918.0984932,
+          984.82801
+        ],
+        "proporciones": [
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1
+        ]
+      },
+      "temperature": {
+        "media": 28.4135,
+        "desv": 6.0555,
+        "cortes": [
+          18.00213247,
+          20.113076172,
+          22.051941816,
+          24.376330794,
+          26.401476924,
+          28.36604267,
+          30.366606518,
+          32.493993584,
+          34.729791516,
+          36.938031136999996,
+          38.99276957
+        ],
+        "proporciones": [
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1
+        ]
+      },
+      "air_humidity": {
+        "media": 59.3127,
+        "desv": 12.3413,
+        "cortes": [
+          38.00020142,
+          42.382963061,
+          46.565279218,
+          50.936142012000005,
+          55.10581384,
+          59.072556774999995,
+          63.271366178,
+          67.60534297800001,
+          71.889606486,
+          76.56983229,
+          81.26740715
+        ],
+        "proporciones": [
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1,
+          0.1
+        ]
+      }
+    }
+  },
+  "ambiental": {
+    "features": [
+      "temperature",
+      "humidity",
+      "water_level",
+      "N",
+      "hora"
+    ],
+    "n_train": 30336,
+    "n_test": 7584,
+    "pct_riego": 0.2379,
+    "mejores_hiperparametros": {
+      "n_estimators": 300,
+      "min_samples_split": 5,
+      "min_samples_leaf": 2,
+      "max_features": null,
+      "max_depth": 20,
+      "class_weight": "balanced"
+    },
+    "cv": {
+      "f2": 1.0,
+      "f2_train": 1.0,
+      "recall": 1.0,
+      "f1": 0.9999,
+      "accuracy": 1.0
+    },
+    "tiempo_busqueda_s": 38.5,
+    "test": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "f2": 1.0,
+      "roc_auc": 1.0,
+      "pr_auc": 1.0
+    },
+    "matriz_confusion": {
+      "TN": 5780,
+      "FP": 0,
+      "FN": 0,
+      "TP": 1804
+    },
+    "importancia_gini": {
+      "temperature": 0.0,
+      "humidity": 1.0,
+      "water_level": 0.0,
+      "N": 0.0,
+      "hora": 0.0
+    },
+    "importancia_permutacion": {
+      "temperature": 0.0,
+      "humidity": 0.7624,
+      "water_level": 0.0,
+      "N": 0.0,
+      "hora": 0.0
+    },
+    "comparacion": {
+      "Base (clase mayoritaria)": {
+        "cv": {
+          "accuracy": 0.7621,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "test": {
+          "accuracy": 0.7621,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "f2": 0.0
+        }
+      },
+      "Regresión logística": {
+        "cv": {
+          "accuracy": 0.9996,
+          "precision": 0.9988,
+          "recall": 0.9997,
+          "f1": 0.9992
+        },
+        "test": {
+          "accuracy": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "f2": 1.0
+        }
+      },
+      "KNN (k=5)": {
+        "cv": {
+          "accuracy": 0.9973,
+          "precision": 0.9943,
+          "recall": 0.9943,
+          "f1": 0.9943
+        },
+        "test": {
+          "accuracy": 0.9971,
+          "precision": 0.9912,
+          "recall": 0.9967,
+          "f1": 0.9939,
+          "f2": 0.9956
+        }
+      },
+      "Árbol de decisión": {
+        "cv": {
+          "accuracy": 1.0,
+          "precision": 0.9999,
+          "recall": 1.0,
+          "f1": 0.9999
+        },
+        "test": {
+          "accuracy": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "f2": 1.0
+        }
+      },
+      "Random Forest": {
+        "cv": {
+          "accuracy": 1.0,
+          "precision": 0.9999,
+          "recall": 1.0,
+          "f1": 0.9999
+        },
+        "test": {
+          "accuracy": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "f2": 1.0
+        }
+      }
+    },
+    "regla_umbral": {
+      "variable": "humidity",
+      "umbral": 45.5,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "f2": 1.0
+    },
+    "estadisticas": {
+      "temperature": {
+        "media": 18.7935,
+        "desv": 7.1347,
+        "cortes": [
+          3.0,
+          11.0,
+          12.0,
+          14.0,
+          15.0,
+          17.0,
+          19.0,
+          23.0,
+          27.0,
+          30.0,
+          41.0
+        ],
+        "proporciones": [
+          0.071796,
+          0.042095,
+          0.178666,
+          0.068994,
+          0.13212,
+          0.082971,
+          0.112441,
+          0.097871,
+          0.107265,
+          0.105782
+        ]
+      },
+      "humidity": {
+        "media": 50.3253,
+        "desv": 22.9793,
+        "cortes": [
+          0.0,
+          5.0,
+          36.0,
+          55.0,
+          58.0,
+          59.0,
+          60.0,
+          61.0,
+          64.0,
+          68.0,
+          100.0
+        ],
+        "proporciones": [
+          0.093684,
+          0.104364,
+          0.10031,
+          0.06639,
+          0.069686,
+          0.092959,
+          0.110133,
+          0.15503,
+          0.091278,
+          0.116166
+        ]
+      },
+      "water_level": {
+        "media": 79.264,
+        "desv": 36.9437,
+        "cortes": [
+          0.0,
+          56.0,
+          92.0,
+          100.0
+        ],
+        "proporciones": [
+          0.199433,
+          0.097145,
+          0.703422
+        ]
+      },
+      "N": {
+        "media": 231.9352,
+        "desv": 34.7194,
+        "cortes": [
+          0.0,
+          178.0,
+          185.0,
+          255.0
+        ],
+        "proporciones": [
+          0.000132,
+          0.244297,
+          0.755571
+        ]
+      },
+      "hora": {
+        "media": 10.6535,
+        "desv": 6.8798,
+        "cortes": [
+          0.0,
+          2.0,
+          4.0,
+          6.0,
+          7.0,
+          10.0,
+          13.0,
+          15.0,
+          18.0,
+          21.0,
+          23.0
+        ],
+        "proporciones": [
+          0.081982,
+          0.103408,
+          0.106837,
+          0.058412,
+          0.133966,
+          0.115078,
+          0.074499,
+          0.110727,
+          0.104134,
+          0.110957
+        ]
+      }
+    }
+  }
+}

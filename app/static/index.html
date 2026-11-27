@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RiegoIA · Dashboard de riego</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%235FD08F'/%3E%3Cpath d='M16 6.5c-4.2 5.2-6.3 8.5-6.3 11.4a6.3 6.3 0 0 0 12.6 0c0-2.9-2.1-6.2-6.3-11.4z' fill='none' stroke='%230E1714' stroke-width='2.2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="cabecera">
+  <div class="contenedor cabecera-fila">
+    <div class="marca">
+      <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#5FD08F"></rect><path d="M16 6.5c-4.2 5.2-6.3 8.5-6.3 11.4a6.3 6.3 0 0 0 12.6 0c0-2.9-2.1-6.2-6.3-11.4z" fill="none" stroke="#0E1714" stroke-width="2.2" stroke-linejoin="round"></path></svg>
+      <div class="marca-texto">
+        <span class="marca-nombre">RiegoIA</span>
+        <span class="marca-sub">Fundo demostrativo · 6 lotes · 15 ha</span>
+      </div>
+    </div>
+    <nav class="pestanas" aria-label="Secciones">
+      <button type="button" data-tab="campos" aria-pressed="true">Campos</button>
+      <button type="button" data-tab="usuarios" aria-pressed="false">Usuarios y avisos <span class="insignia" id="insignia-usuarios">0</span></button>
+      <button type="button" data-tab="dev" aria-pressed="false">Dev · Monitoreo</button>
+    </nav>
+    <div class="reloj">
+      <span class="punto" id="punto-vivo" aria-hidden="true"></span>
+      <span class="reloj-estado" id="estado-vivo">CONECTANDO</span>
+      <span class="reloj-hora" id="reloj">--:--</span>
+    </div>
+  </div>
+</header>
+
+<div class="aviso" id="aviso" role="status" hidden>
+  <div class="contenedor aviso-fila">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8CCBFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 7l9 6 9-6"></path></svg>
+    <span id="aviso-texto"></span>
+    <button type="button" class="aviso-cerrar" id="aviso-cerrar" aria-label="Cerrar aviso">×</button>
+  </div>
+</div>
+
+<main class="contenedor principal">
+
+  <!-- ===================== CAMPOS ===================== -->
+  <section id="vista-campos" class="vista">
+    <div class="kpis" id="kpis"></div>
+
+    <section class="panel camara" aria-labelledby="t-camara">
+      <div class="camara-cabecera">
+        <div class="titulo-icono">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#9FB3A8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"></rect><path d="M16 10l6-3v10l-6-3z"></path></svg>
+          <h2 id="t-camara">Actividad de hoy en los cultivos</h2>
+        </div>
+        <div class="controles">
+          <button type="button" class="btn btn-sec" id="btn-play"></button>
+          <div class="segmento" role="group" aria-label="Velocidad de simulación" id="velocidades"></div>
+          <button type="button" class="btn btn-vivo" id="btn-vivo">Ir a EN VIVO</button>
+          <button type="button" class="btn btn-auto" id="btn-auto" aria-pressed="false"></button>
+        </div>
+      </div>
+      <div class="dias" role="group" aria-label="Elegir día">
+        <span class="etiqueta-suave">Día:</span>
+        <div id="dias" class="dias-lista"></div>
+      </div>
+      <div class="linea">
+        <span></span>
+        <div class="marcadores" id="marcadores"></div>
+        <div id="carriles" class="carriles"></div>
+        <span></span>
+        <div class="escala">
+          <label for="barra" class="oculto">Hora a revisar</label>
+          <input id="barra" class="barra" type="range" min="0" max="1439" step="10" value="0">
+          <div class="horas"><span>00:00</span><span>03:00</span><span>06:00</span><span>09:00</span><span>12:00</span><span>15:00</span><span>18:00</span><span>21:00</span><span>24:00</span></div>
+        </div>
+      </div>
+      <div class="leyenda">
+        <span><i class="c-ok"></i>Óptimo</span>
+        <span><i class="c-vigilar"></i>Vigilar</span>
+        <span><i class="c-riego"></i>Necesita riego</span>
+        <span><i class="c-regando"></i>Regando</span>
+        <span><i class="c-cabezal"></i>Momento que estás viendo</span>
+        <span class="suave">Arrastra la barra roja para revisar cualquier hora del día.</span>
+      </div>
+    </section>
+
+    <div class="fila-lotes">
+      <section aria-label="Lotes" class="lotes" id="lotes"></section>
+      <section class="panel eventos" aria-labelledby="t-eventos">
+        <h2 id="t-eventos">Registro de eventos</h2>
+        <div id="eventos" class="eventos-lista"></div>
+      </section>
+    </div>
+
+    <section class="panel detalle" id="detalle" aria-labelledby="t-detalle">
+      <div class="detalle-col">
+        <div>
+          <h2 id="t-detalle"></h2>
+          <span class="suave" id="detalle-nota"></span>
+        </div>
+        <div id="deslizadores"></div>
+        <div class="fila-hora"><span>Hora (automática)</span><span class="mono" id="detalle-hora"></span></div>
+      </div>
+      <div class="detalle-col">
+        <span class="sobretitulo">Diagnóstico combinado</span>
+        <div class="diagnostico" id="diagnostico"></div>
+        <div class="barras-modelo">
+          <div><div class="fila-barra"><span>Modelo de suelo <span class="suave">(peso 60 %)</span></span><b id="ps-txt"></b></div><div class="pista"><div class="relleno verde" id="ps-barra"></div></div></div>
+          <div><div class="fila-barra"><span>Modelo ambiental <span class="suave">(peso 40 %)</span></span><b id="pa-txt"></b></div><div class="pista"><div class="relleno ambar" id="pa-barra"></div></div></div>
+        </div>
+        <p class="explicacion" id="explicacion"></p>
+        <div class="agua" id="agua" hidden>
+          <div><span class="suave">Agua recomendada</span><span class="agua-cifra" id="agua-cifra"></span></div>
+          <button type="button" class="btn btn-regar" id="btn-regar-detalle">Regar ahora</button>
+        </div>
+      </div>
+    </section>
+  </section>
+
+  <!-- ===================== USUARIOS ===================== -->
+  <section id="vista-usuarios" class="vista" hidden>
+    <div class="dos-columnas">
+      <div class="columna">
+        <section class="panel" aria-labelledby="t-registro">
+          <h2 id="t-registro" class="titulo-grande">Recibe avisos de riego</h2>
+          <p>Registra tu correo y te escribiremos cada vez que un lote necesite riego, con la cantidad de agua recomendada.</p>
+          <form id="form-registro" class="formulario" novalidate>
+            <label for="email">Correo electrónico</label>
+            <div class="fila-form">
+              <input id="email" type="email" autocomplete="email" placeholder="nombre@correo.com" required>
+              <button type="submit" class="btn btn-primario">Registrar</button>
+            </div>
+            <span class="mensaje" id="msg-registro" role="alert"></span>
+          </form>
+        </section>
+        <section class="panel" aria-labelledby="t-usuarios">
+          <div class="fila-titulo">
+            <h2 id="t-usuarios">Usuarios registrados (<span id="total-usuarios">0</span>)</h2>
+            <button type="button" class="btn btn-azul" id="btn-prueba">Enviar correo de prueba</button>
+          </div>
+          <span class="mensaje" id="msg-prueba" role="status"></span>
+          <div id="usuarios" class="lista"></div>
+          <p class="suave pequeno">Por privacidad solo se muestra parte de cada correo.</p>
+        </section>
+        <section class="panel" aria-labelledby="t-baja">
+          <h2 id="t-baja">Darse de baja</h2>
+          <form id="form-baja" class="formulario" novalidate>
+            <label for="email-baja">Tu correo registrado</label>
+            <div class="fila-form">
+              <input id="email-baja" type="email" autocomplete="email" placeholder="nombre@correo.com" required>
+              <button type="submit" class="btn btn-peligro">Dar de baja</button>
+            </div>
+            <span class="mensaje" id="msg-baja" role="alert"></span>
+          </form>
+        </section>
+      </div>
+      <div class="columna">
+        <section class="panel" aria-labelledby="t-vista-previa">
+          <h2 id="t-vista-previa">Así llega el correo</h2>
+          <div class="correo">
+            <div class="correo-cabecera">RiegoIA</div>
+            <div class="correo-cuerpo">
+              <span class="correo-etiqueta">Asunto</span>
+              <b id="correo-asunto"></b>
+              <p id="correo-texto"></p>
+              <span class="correo-etiqueta">Recibes este correo porque te registraste en RiegoIA.</span>
+            </div>
+          </div>
+        </section>
+        <section class="panel" aria-labelledby="t-envios">
+          <h2 id="t-envios">Bandeja de envíos</h2>
+          <p class="suave pequeno" id="estado-correo"></p>
+          <div id="envios" class="lista"></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DEV ===================== -->
+  <section id="vista-dev" class="vista" hidden>
+    <div>
+      <h1 class="titulo-grande">Monitoreo del modelo</h1>
+      <p class="suave">Vista para desarrolladores. Se actualiza con cada predicción del sistema. Documentación de la API en <a href="/docs" target="_blank" rel="noopener">/docs</a>.</p>
+    </div>
+    <div class="kpis" id="kpis-dev"></div>
+    <div class="fila-dev">
+      <section class="panel ancho" aria-labelledby="t-drift">
+        <div class="fila-titulo"><h2 id="t-drift">Drift de las variables</h2><span class="suave pequeno">Lecturas de hoy frente a los datos de entrenamiento</span></div>
+        <div class="tabla-scroll"><table class="tabla" id="tabla-drift"></table></div>
+        <p class="suave pequeno">Desplazamiento = diferencia de medias en desviaciones estándar (óptimo bajo 0.5, vigilar hasta 1, alerta desde 1). También se muestra el PSI y el porcentaje de lecturas fuera del rango con el que se entrenó el modelo.</p>
+      </section>
+      <section class="panel" aria-labelledby="t-hist">
+        <h2 id="t-hist">Distribución de probabilidades</h2>
+        <div class="histograma" id="histograma" role="img" aria-label="Histograma de probabilidades de riego del día"></div>
+        <div class="horas mono"><span>0.0</span><span>0.5</span><span>1.0</span></div>
+        <p class="suave pequeno">Si casi todo cae en los extremos, el modelo decide con mucha seguridad.</p>
+      </section>
+    </div>
+    <div class="fila-dev">
+      <section class="panel" aria-labelledby="t-ficha">
+        <h2 id="t-ficha">Ficha del modelo</h2>
+        <div id="ficha" class="lista"></div>
+        <p class="nota-ambar" id="nota-regla"></p>
+        <p class="pequeno"><b>Reentrenar si:</b> el desplazamiento de la humedad del suelo pasa 1, el recall baja de 0.85 dos semanas seguidas, o cambia el cultivo, el sensor o la temporada.</p>
+      </section>
+      <section class="panel ancho oscuro" aria-labelledby="t-registro-api">
+        <div class="fila-titulo"><h2 id="t-registro-api">Registro de predicciones</h2><span class="mono verde-txt pequeno">POST /api/predict</span></div>
+        <div class="tabla-scroll"><table class="tabla mono" id="tabla-api"></table></div>
+      </section>
+    </div>
+  </section>
+
+  <p class="suave pequeno pie">Las lecturas de los sensores son simuladas; el diagnóstico lo calculan los modelos Random Forest del backend.</p>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

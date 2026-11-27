@@ -1,0 +1,162 @@
+"""Pruebas de la API de RiegoIA (se ejecutan con: pytest)."""
+import os
+import tempfile
+
+import pytest
+
+_tmp = tempfile.mkdtemp()
+# Base de datos temporal (RIEGOIA_TEST_DB permite probar contra PostgreSQL)
+os.environ['DATABASE_URL'] = os.environ.get('RIEGOIA_TEST_DB') or 'sqlite:///' + os.path.join(_tmp, 'pruebas.db')
+os.environ['RIEGOIA_SIMULACION'] = '0'          # sin hilo de fondo: pruebas deterministas
+os.environ.pop('BREVO_API_KEY', None)           # nunca enviar correos reales en las pruebas
+os.environ.pop('EMAIL_FROM', None)
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.main import app  # noqa: E402
+
+LECTURA_SECA = {'soil_moisture': 520, 'temperature': 31, 'air_humidity': 35, 'water_level': 80, 'N': 230, 'hora': 13}
+LECTURA_HUMEDA = {'soil_moisture': 880, 'temperature': 20, 'air_humidity': 75, 'water_level': 90, 'N': 220, 'hora': 7}
+
+
+@pytest.fixture(scope='module')
+def cliente():
+    with TestClient(app) as c:
+        yield c
+
+
+# ---------- casos de la API del notebook ----------
+def test_health(cliente):
+    r = cliente.get('/health')
+    assert r.status_code == 200
+    assert r.json()['status'] == 'ok'
+
+
+def test_predice_riego_con_suelo_seco(cliente):
+    r = cliente.post('/api/predict', json=LECTURA_SECA)
+    assert r.status_code == 200
+    d = r.json()
+    assert d['necesita_riego'] == 1
+    assert d['recomendacion'] == 'ACTIVAR RIEGO'
+    assert 0.5 <= d['probabilidad'] <= 1
+    assert d['agua_m3'] > 0
+
+
+def test_no_riega_con_suelo_humedo(cliente):
+    r = cliente.post('/api/predict', json=LECTURA_HUMEDA)
+    assert r.status_code == 200
+    d = r.json()
+    assert d['necesita_riego'] == 0
+    assert d['recomendacion'] == 'NO REGAR'
+    assert d['agua_m3'] == 0
+
+
+def test_probabilidad_combina_ambos_modelos(cliente):
+    d = cliente.post('/api/predict', json=LECTURA_SECA).json()
+    assert d['probabilidad'] == pytest.approx(0.6 * d['prob_suelo'] + 0.4 * d['prob_ambiental'], abs=1e-3)
+
+
+def test_agua_escala_con_el_area(cliente):
+    a = cliente.post('/api/predict', json={**LECTURA_SECA, 'area_ha': 1}).json()
+    b = cliente.post('/api/predict', json={**LECTURA_SECA, 'area_ha': 2}).json()
+    assert b['agua_m3'] == pytest.approx(2 * a['agua_m3'], rel=1e-2)
+
+
+def test_falta_una_variable(cliente):
+    datos = dict(LECTURA_SECA)
+    datos.pop('soil_moisture')
+    r = cliente.post('/api/predict', json=datos)
+    assert r.status_code == 400
+    assert 'soil_moisture' in r.json()['error']
+
+
+def test_valor_fuera_de_rango(cliente):
+    r = cliente.post('/api/predict', json={**LECTURA_SECA, 'air_humidity': 150})
+    assert r.status_code == 400
+
+
+def test_valor_no_numerico(cliente):
+    r = cliente.post('/api/predict', json={**LECTURA_SECA, 'temperature': 'caliente'})
+    assert r.status_code == 400
+
+
+def test_cuerpo_vacio(cliente):
+    r = cliente.post('/api/predict', json={})
+    assert r.status_code == 400
+
+
+# ---------- simulación de los lotes ----------
+def test_estado_tiene_seis_lotes(cliente):
+    e = cliente.get('/api/estado').json()
+    assert len(e['lotes']) == 6
+    assert {l['estado'] for l in e['lotes']} <= {'ok', 'vigilar', 'riego', 'regando'}
+    assert len(e['lineas']) == 6
+
+
+def test_editar_lote_recalcula_diagnostico(cliente):
+    e = cliente.patch('/api/lotes/A1', json={'soil_moisture': 450, 'air_humidity': 30}).json()
+    a1 = e['lotes'][0]
+    assert a1['soil_moisture'] == 450
+    assert a1['estado'] in ('riego', 'regando')
+
+
+def test_editar_valor_invalido(cliente):
+    assert cliente.patch('/api/lotes/A1', json={'soil_moisture': 5000}).status_code == 400
+    assert cliente.patch('/api/lotes/Z9', json={'soil_moisture': 500}).status_code == 404
+
+
+def test_regar_lote(cliente):
+    cliente.patch('/api/lotes/B1', json={'soil_moisture': 480})
+    r = cliente.post('/api/lotes/B1/regar')
+    assert r.status_code == 200
+    b1 = r.json()['lotes'][2]
+    assert b1['estado'] == 'regando' and b1['riego_restante'] > 0
+    assert cliente.post('/api/lotes/B1/regar').status_code == 409
+
+
+def test_control_de_simulacion(cliente):
+    assert cliente.post('/api/simulacion', json={'velocidad': 15}).json()['velocidad'] == 15
+    assert cliente.post('/api/simulacion', json={'velocidad': 7}).status_code == 400
+
+
+def test_dias_archivados(cliente):
+    dias = cliente.get('/api/dias').json()
+    assert len(dias) == 7
+    assert dias[-1]['en_vivo']
+    d = cliente.get('/api/dias/' + dias[0]['fecha']).json()
+    assert len(d['instantaneas']) == 144
+    assert any(e['tipo'] == 'riego' for e in d['eventos'])
+    assert cliente.get('/api/dias/2001-01-01').status_code == 404
+
+
+# ---------- usuarios y avisos ----------
+def test_registro_y_baja_de_usuario(cliente):
+    r = cliente.post('/api/usuarios', json={'email': 'Prueba@Ejemplo.com'})
+    assert r.status_code == 201
+    assert '@ejemplo.com' in r.json()['email'] and 'prueba' not in r.json()['email']
+    assert cliente.post('/api/usuarios', json={'email': 'prueba@ejemplo.com'}).status_code == 409
+    assert cliente.post('/api/usuarios', json={'email': 'no-es-correo'}).status_code == 400
+    assert cliente.get('/api/usuarios').json()['total'] == 1
+    avisos = cliente.get('/api/avisos').json()
+    assert avisos['envios'][0]['tipo'] == 'bienvenida'
+    assert avisos['envios'][0]['estado'].startswith('no enviado')
+    assert cliente.request('DELETE', '/api/usuarios', json={'email': 'prueba@ejemplo.com'}).status_code == 200
+    assert cliente.request('DELETE', '/api/usuarios', json={'email': 'prueba@ejemplo.com'}).status_code == 404
+
+
+def test_correo_de_prueba_sin_usuarios(cliente):
+    assert cliente.post('/api/avisos/prueba').status_code == 409
+
+
+# ---------- monitoreo ----------
+def test_monitoreo(cliente):
+    m = cliente.get('/api/monitoreo').json()
+    assert len(m['drift']) == 5
+    assert sum(m['histograma']) == m['predicciones_hoy']
+    assert m['modelo']['combinacion']['peso_suelo'] == 0.6
+
+
+def test_pagina_principal(cliente):
+    r = cliente.get('/')
+    assert r.status_code == 200 and 'RiegoIA' in r.text
+    assert cliente.get('/static/app.js').status_code == 200
