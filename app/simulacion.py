@@ -19,8 +19,8 @@ from .modelo import agua_requerida
 LIMA = timezone(timedelta(hours=-5))
 MINUTOS_DIA = 1440
 PASO = 10                       # minutos simulados entre diagnósticos
-DIAS_ARCHIVO = 6
-VELOCIDADES = (1, 5, 15)        # minutos simulados por segundo real
+DIAS_ARCHIVO = 6                # días de archivo que se generan en el primer arranque
+DIAS_GUARDADOS = 90             # días que se conservan; los nuevos se van agregando cada día
 
 LOTES = [
     {'id': 'A1', 'nombre': 'Lote A1', 'cultivo': 'Espárrago', 'ha': 2.5, 'base': 24, 'tasa': 1.0, 'suelo': 720, 'agua': 92, 'n': 240},
@@ -30,6 +30,71 @@ LOTES = [
     {'id': 'C1', 'nombre': 'Lote C1', 'cultivo': 'Uva', 'ha': 2.0, 'base': 25, 'tasa': 0.9, 'suelo': 800, 'agua': 90, 'n': 200},
     {'id': 'C2', 'nombre': 'Lote C2', 'cultivo': 'Alcachofa', 'ha': 1.5, 'base': 20, 'tasa': 0.7, 'suelo': 770, 'agua': 85, 'n': 225},
 ]
+
+# Reservorio compartido del fundo. Solo se llena cuando llegan los camiones cisterna.
+CAPACIDAD_M3 = 6000            # volumen del reservorio
+NIVEL_PEDIDO = 20              # % al que se piden camiones
+NIVEL_LLENO = 90               # % hasta el que se llena con un solo envío
+NIVEL_MINIMO_RIEGO = 5         # % bajo el cual no se puede regar
+M3_CAMION = 30                 # capacidad de cada camión cisterna
+LLEGADA = 60                   # minutos que tardan en llegar al fundo
+DESCARGA = 60                  # minutos de descarga (el nivel sube poco a poco)
+SALIDA = 30                    # minutos hasta que los camiones vacíos dejan el fundo
+
+
+class Reservorio:
+    def __init__(self, nivel=90.0):
+        self.m3 = CAPACIDAD_M3 * nivel / 100
+        self.cisterna = None
+
+    @property
+    def nivel(self):
+        return self.m3 / CAPACIDAD_M3 * 100
+
+    def fijar(self, nivel):
+        self.m3 = CAPACIDAD_M3 * max(0.0, min(100.0, nivel)) / 100
+
+    def consumir(self, m3):
+        self.m3 = max(0.0, self.m3 - m3)
+
+    def minuto(self):
+        """Avanza un minuto. Devuelve (tipo, texto, m3) cuando hay un evento del reservorio."""
+        c = self.cisterna
+        if c is None:
+            if self.nivel <= NIVEL_PEDIDO:
+                camiones = math.ceil(CAPACIDAD_M3 * (NIVEL_LLENO - self.nivel) / 100 / M3_CAMION)
+                self.cisterna = {'fase': 'en_camino', 'resta': LLEGADA, 'camiones': camiones,
+                                 'carga': camiones * M3_CAMION, 'entregado': 0.0}
+                return ('camiones', f'Reservorio al {self.nivel:.0f} %: se enviaron camiones cisterna '
+                                    f'con {camiones * M3_CAMION:,} m³'.replace(',', ' '), camiones * M3_CAMION)
+            return None
+        c['resta'] -= 1
+        if c['fase'] == 'descargando':
+            m3 = c['carga'] / DESCARGA
+            self.m3 = min(CAPACIDAD_M3, self.m3 + m3)
+            c['entregado'] += m3
+        if c['resta'] > 0:
+            return None
+        if c['fase'] == 'en_camino':
+            c['fase'], c['resta'] = 'descargando', DESCARGA
+        elif c['fase'] == 'descargando':
+            c['fase'], c['resta'] = 'saliendo', SALIDA
+            return ('abastecimiento', f"Reservorio abastecido al {self.nivel:.0f} %: "
+                                      f"{round(c['entregado']):,} m³ descargados".replace(',', ' '), 0)
+        else:
+            self.cisterna = None
+        return None
+
+    def publico(self):
+        c = self.cisterna
+        return {'nivel': round(self.nivel, 1), 'm3': round(self.m3), 'capacidad_m3': CAPACIDAD_M3,
+                'nivel_pedido': NIVEL_PEDIDO, 'nivel_lleno': NIVEL_LLENO,
+                'cisterna': None if c is None else {
+                    'fase': c['fase'], 'resta': c['resta'], 'camiones': c['camiones'], 'carga_m3': c['carga'],
+                    'entregado_m3': round(c['entregado']),
+                    'duracion': {'en_camino': LLEGADA, 'descargando': DESCARGA, 'saliendo': SALIDA}[c['fase']]}}
+
+
 CODIGO = {'ok': 'o', 'vigilar': 'v', 'riego': 'r', 'regando': 'g'}
 DIAS = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom']
 MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic']
@@ -68,7 +133,6 @@ def fisica(lote, minuto, rnd):
         lote['irr'] -= 1
     else:
         lote['soil'] = max(300.0, lote['soil'] - lote['tasa'] * (1.5 + 0.18 * max(0.0, temp - 18)) / 10)
-    lote['water'] = min(100.0, lote['water'] + 0.02)
 
 
 def lectura(lote, minuto):
@@ -99,13 +163,13 @@ def fila_instantanea(fecha, minuto, i, l):
 
 
 class Granja:
-    def __init__(self, diag, notificador):
+    def __init__(self, diag, notificador, reloj=None):
         self.diag = diag
+        self.reloj = reloj or (lambda: datetime.now(LIMA))   # la simulación sigue la fecha y hora de Lima
         self.notif = notificador
         self.lock = threading.RLock()
         self.rnd = random.Random()
         self.corriendo = True
-        self.velocidad = 5
         self.auto = False
         self.aviso = ''
         self.aviso_id = 0
@@ -118,8 +182,14 @@ class Granja:
 
     # ---------- arranque ----------
     def _iniciar(self):
+        ahora = self.reloj()
+        hoy, minuto = ahora.date().isoformat(), ahora.hour * 60 + ahora.minute
+        I, E = db.instantaneas, db.eventos
         with db.engine.begin() as cx:
-            ultima = cx.execute(select(func.max(db.instantaneas.c.fecha))).scalar()
+            # si una versión anterior simuló más rápido que el calendario, se descarta lo que quedó en el futuro
+            for t in (I, E):
+                cx.execute(delete(t).where((t.c.fecha > hoy) | ((t.c.fecha == hoy) & (t.c.minuto > minuto))))
+            ultima = cx.execute(select(func.max(I.c.fecha))).scalar()
         if ultima is None:
             self._sembrar()
         else:
@@ -127,8 +197,9 @@ class Granja:
 
     def _sembrar(self):
         """Primer arranque: genera 6 días de archivo y el día de hoy hasta la hora actual."""
-        ahora = datetime.now(LIMA)
+        ahora = self.reloj()
         hoy = ahora.date()
+        self.res = Reservorio(88.0)
         for d in range(DIAS_ARCHIVO, 0, -1):
             self._generar_dia((hoy - timedelta(days=d)).isoformat(), MINUTOS_DIA - PASO, semilla=d)
         minuto = max(PASO, (ahora.hour * 60 + ahora.minute) // PASO * PASO)
@@ -142,16 +213,22 @@ class Granja:
         lotes = [nuevo_lote(m, rnd, variar=semilla != 0) for m in LOTES]
         espera = [None] * len(lotes)
         eventos, filas_lec, pos = [], [], []
+        res = self.res
         for minuto in range(0, hasta + 1):
+            ev = res.minuto()
+            if ev:
+                eventos.append({'fecha': fecha, 'minuto': minuto, 'lote': -1, 'tipo': ev[0], 'texto': ev[1], 'agua_m3': ev[2]})
             for i, l in enumerate(lotes):
                 fisica(l, minuto, rnd)
-                if l['irr'] == 0 and l['soil'] < self.umbral_regla:
+                l['water'] = res.nivel
+                if l['irr'] == 0 and l['soil'] < self.umbral_regla and res.nivel >= NIVEL_MINIMO_RIEGO:
                     if espera[i] is None:
                         espera[i] = minuto + rnd.randint(20, 70)
                     elif minuto >= espera[i]:
                         mm, m3 = agua_requerida(l['soil'], l['temp'], l['ha'])
                         l['irr'] = max(20, min(120, math.ceil((830 - l['soil']) / 3)))
-                        l['water'] = max(0.0, l['water'] - 12)
+                        res.consumir(m3)
+                        l['water'] = res.nivel
                         espera[i] = None
                         eventos.append({'fecha': fecha, 'minuto': minuto, 'lote': i, 'tipo': 'riego',
                                         'texto': f"{LOTES[i]['nombre']}: riego de {round(m3)} m³ ({mm:.1f} mm)", 'agua_m3': m3})
@@ -191,6 +268,7 @@ class Granja:
                      n=f['N'], prob=f['prob'], ps=f['prob_suelo'], pa=f['prob_ambiental'], estado=f['estado'],
                      m3=f['agua_m3'], mm=f['agua_mm'], irr=f['riego_restante'])
             self.lotes.append(l)
+        self.res = Reservorio(filas[0]['water_level'] if filas else 88.0)
         self.fecha, self.minuto = fecha, minuto
         self._cargar_dia_actual()
 
@@ -209,17 +287,44 @@ class Granja:
         with self.lock:
             if not self.corriendo:
                 return
-            for _ in range(self.velocidad):
+            ahora = self.reloj()
+            fecha, minuto = ahora.date().isoformat(), ahora.hour * 60 + ahora.minute
+            if ahora.date() - date.fromisoformat(self.fecha) > timedelta(days=1):
+                self._saltar_a(ahora.date(), minuto)     # el servicio estuvo apagado más de un día
+                return
+            # avanza minuto a minuto hasta la hora real (al despertar, recupera el tiempo que estuvo dormido)
+            while (self.fecha, self.minuto) < (fecha, minuto):
                 self._avanzar_minuto()
+
+    def _saltar_a(self, hoy, minuto):
+        """Genera los días que faltan (como archivo) y retoma desde la hora actual."""
+        faltan = (hoy - date.fromisoformat(self.fecha)).days - 1
+        for d in range(min(DIAS_ARCHIVO, faltan), 0, -1):
+            dia = hoy - timedelta(days=d)
+            self._generar_dia(dia.isoformat(), MINUTOS_DIA - PASO, semilla=dia.toordinal())
+        self.lotes = self._generar_dia(hoy.isoformat(), max(PASO, minuto // PASO * PASO), semilla=hoy.toordinal())
+        self.fecha, self.minuto = hoy.isoformat(), max(PASO, minuto // PASO * PASO)
+        self._purgar(hoy)
+        self._cargar_dia_actual()
+
+    def _purgar(self, hoy):
+        limite = (hoy - timedelta(days=DIAS_GUARDADOS)).isoformat()
+        with db.engine.begin() as cx:
+            cx.execute(delete(db.instantaneas).where(db.instantaneas.c.fecha < limite))
+            cx.execute(delete(db.eventos).where(db.eventos.c.fecha < limite))
 
     def _avanzar_minuto(self):
         self.minuto += 1
         if self.minuto >= MINUTOS_DIA:
             self._nuevo_dia()
+        ev = self.res.minuto()
+        if ev:
+            self._evento_reservorio(*ev)
         terminaron = []
         for i, l in enumerate(self.lotes):
             regando = l['irr'] > 0
             fisica(l, self.minuto, self.rnd)
+            l['water'] = self.res.nivel
             if regando and l['irr'] == 0:
                 terminaron.append(i)
         if self.minuto % PASO == 0:
@@ -232,10 +337,7 @@ class Granja:
         self.fecha, self.minuto = siguiente.isoformat(), 0
         self.lineas = [['-'] * (MINUTOS_DIA // PASO) for _ in LOTES]
         self.eventos = []
-        limite = (siguiente - timedelta(days=DIAS_ARCHIVO + 7)).isoformat()
-        with db.engine.begin() as cx:
-            cx.execute(delete(db.instantaneas).where(db.instantaneas.c.fecha < limite))
-            cx.execute(delete(db.eventos).where(db.eventos.c.fecha < limite))
+        self._purgar(siguiente)
 
     def _diagnosticar(self, indices, guardar=False):
         indices = list(indices)
@@ -249,7 +351,7 @@ class Granja:
             aplicar_diagnostico(l, r, self.umbral)
             if l['estado'] == 'riego' and previo != 'riego':
                 self._alerta(i)
-            if l['estado'] == 'riego' and self.auto:
+            if l['estado'] == 'riego' and self.auto and self.res.nivel >= NIVEL_MINIMO_RIEGO:
                 self._iniciar_riego(i)
             self.registro_api.appendleft({
                 'hora': hm(self.minuto), 'lote': LOTES[i]['id'],
@@ -281,32 +383,51 @@ class Granja:
             self.aviso_id += 1
             self.aviso = f"Aviso por correo a los usuarios registrados: {meta['nombre']} necesita {m3} m³ de agua."
 
+    def _evento_reservorio(self, tipo, texto, m3):
+        self._evento(-1, tipo, texto, m3)
+        if tipo != 'camiones':
+            return
+        r = self.res
+        asunto = f'Reservorio al {r.nivel:.0f} %: camiones cisterna en camino'
+        c = r.cisterna
+        parrafos = [f'A las {hm(self.minuto)} del {etiqueta_fecha(self.fecha)}, el reservorio del fundo bajó al '
+                    f'{r.nivel:.0f} % ({round(r.m3)} m³ de {CAPACIDAD_M3} m³).',
+                    f"Se enviaron {c['camiones']} camiones cisterna de {M3_CAMION} m³ ({c['carga']} m³ en total). "
+                    f'Llegan en unos {LLEGADA} minutos y descargan en un solo viaje hasta dejar el reservorio '
+                    f'cerca del {NIVEL_LLENO} %.']
+        if self.notif.avisar('reservorio', asunto, parrafos, hm(self.minuto)) is not None:
+            self.aviso_id += 1
+            self.aviso = f"Reservorio al {r.nivel:.0f} %: se enviaron camiones cisterna con {c['carga']} m³. Se avisó por correo."
+
     def _iniciar_riego(self, i):
         l = self.lotes[i]
         if l['irr'] > 0:
-            return False
+            return 'El lote ya se está regando.'
+        if self.res.nivel < NIVEL_MINIMO_RIEGO:
+            return f'El reservorio está al {self.res.nivel:.0f} %: espera a los camiones cisterna para regar.'
         m3, mm = round(l['m3']), l['mm']
         l['irr'] = max(20, min(120, math.ceil((830 - l['soil']) / 3)))
-        l['water'] = max(0.0, l['water'] - 12)
+        self.res.consumir(m3)
+        for x in self.lotes:
+            x['water'] = self.res.nivel
         l['estado'] = 'regando'
         self._evento(i, 'riego', f"{LOTES[i]['nombre']}: riego de {m3} m³ ({mm:.1f} mm)", m3)
-        return True
+        return None
 
     # ---------- acciones de la API ----------
-    def controlar(self, corriendo=None, velocidad=None, auto=None):
+    def controlar(self, corriendo=None, auto=None):
         with self.lock:
             if corriendo is not None:
                 self.corriendo = corriendo
-            if velocidad is not None:
-                self.velocidad = velocidad
             if auto is not None:
                 self.auto = auto
                 if auto:
                     for i, l in enumerate(self.lotes):
-                        if l['estado'] == 'riego':
+                        if l['estado'] == 'riego' and self.res.nivel >= NIVEL_MINIMO_RIEGO:
                             self._iniciar_riego(i)
 
     def regar(self, i):
+        """Devuelve None si se inició el riego, o el motivo por el que no se pudo."""
         with self.lock:
             return self._iniciar_riego(i)
 
@@ -322,7 +443,9 @@ class Granja:
             if 'soil_moisture' in valores:
                 l['soil'] = valores['soil_moisture']
             if 'water_level' in valores:
-                l['water'] = valores['water_level']
+                self.res.fijar(valores['water_level'])
+                for x in self.lotes:
+                    x['water'] = self.res.nivel
             if 'N' in valores:
                 l['n'] = valores['N']
             self._diagnosticar([i])
@@ -344,8 +467,9 @@ class Granja:
             return {
                 'fecha': self.fecha, 'fecha_etiqueta': etiqueta_fecha(self.fecha),
                 'minuto': self.minuto, 'hora': hm(self.minuto),
-                'corriendo': self.corriendo, 'velocidad': self.velocidad, 'velocidades': list(VELOCIDADES),
+                'corriendo': self.corriendo, 'velocidades': [],
                 'auto': self.auto, 'aviso': self.aviso, 'aviso_id': self.aviso_id,
+                'reservorio': self.res.publico(),
                 'lotes': lotes,
                 'resumen': {
                     'lotes_riego': sum(1 for l in lotes if l['estado'] == 'riego'),

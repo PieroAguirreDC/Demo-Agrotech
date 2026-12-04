@@ -61,9 +61,20 @@
       </div>
       <div class="dias" role="group" aria-label="Elegir día">
         <span class="etiqueta-suave">Día:</span>
-        <div id="dias" class="dias-lista"></div>
+        <div class="selector-dia" id="selector-dia">
+          <button type="button" class="btn-dia" id="btn-dia" aria-haspopup="listbox" aria-expanded="false" aria-controls="dias">
+            <span id="btn-dia-txt"></span>
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div id="dias" class="menu-dias" role="listbox" aria-label="Días disponibles" hidden></div>
+        </div>
+        <div class="segmento modos" role="group" aria-label="Tipo de vista" id="modos">
+          <button type="button" data-modo="barras" aria-pressed="true">Barras</button>
+          <button type="button" data-modo="satelite" aria-pressed="false">Satelital</button>
+        </div>
       </div>
-      <div class="linea">
+      <div id="satelite" class="satelite" hidden></div>
+      <div class="linea" id="linea">
         <span></span>
         <div class="marcadores" id="marcadores"></div>
         <div id="carriles" class="carriles"></div>
@@ -80,7 +91,7 @@
         <span><i class="c-riego"></i>Necesita riego</span>
         <span><i class="c-regando"></i>Regando</span>
         <span><i class="c-cabezal"></i>Momento que estás viendo</span>
-        <span class="suave">Arrastra la barra roja para revisar cualquier hora del día.</span>
+        <span class="suave" id="leyenda-ayuda">Arrastra la barra roja para revisar cualquier hora del día.</span>
       </div>
     </section>
 

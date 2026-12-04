@@ -14,9 +14,11 @@
     { clave: 'soil_moisture', etiqueta: 'Humedad del suelo', min: 300, max: 1000, paso: 1, fmt: function (v) { return String(Math.round(v)); } },
     { clave: 'temperature', etiqueta: 'Temperatura', min: 0, max: 45, paso: 0.5, fmt: function (v) { return Number(v).toFixed(1) + ' °C'; } },
     { clave: 'air_humidity', etiqueta: 'Humedad del aire', min: 10, max: 100, paso: 1, fmt: function (v) { return Math.round(v) + ' %'; } },
-    { clave: 'water_level', etiqueta: 'Nivel del tanque', min: 0, max: 100, paso: 1, fmt: function (v) { return Math.round(v) + ' %'; } },
+    { clave: 'water_level', etiqueta: 'Nivel del reservorio', min: 0, max: 100, paso: 1, fmt: function (v) { return Math.round(v) + ' %'; } },
     { clave: 'N', etiqueta: 'Nitrógeno (N)', min: 0, max: 255, paso: 1, fmt: function (v) { return String(Math.round(v)); } }
   ];
+  var MESES_LARGOS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+  var COLOR_EVENTO = { riego: '#5AB0F0', alerta: '#FF7A6B', camiones: '#F2B54A', abastecimiento: '#5FD08F' };
   var NOMBRES_METRICA = { accuracy: 'Accuracy', precision: 'Precisión', recall: 'Recall', f1: 'F1', f2: 'F2', roc_auc: 'ROC-AUC' };
 
   var st = {
@@ -30,8 +32,10 @@
     sel: 0,
     arrastrando: null,     // variable del deslizador que se está moviendo
     avisoVisto: null,
-    usuarios: null
+    usuarios: null,
+    modo: 'barras'
   };
+  try { if (localStorage.getItem('riegoia-modo') === 'satelite') st.modo = 'satelite'; } catch (e) {}
 
   // ---------- utilidades ----------
   function $(id) { return document.getElementById(id); }
@@ -145,6 +149,34 @@
     $('t-camara').textContent = esHoy() ? 'Actividad de hoy en los cultivos' : 'Actividad del ' + dia;
   }
 
+  // Camiones cisterna: la fase se deduce del momento en que se enviaron (mismos tiempos que el servidor).
+  // Un solo envío: llegan, descargan poco a poco y se van vacíos.
+  var LLEGADA = 60, DESCARGA = 60, SALIDA = 30;
+  function cisternaVista() {
+    var mv = minutoVista(), envio = null, fin = null, carga = 0;
+    eventosDia().forEach(function (ev) {
+      if (ev.minuto > mv) return;
+      if (ev.tipo === 'camiones') { envio = ev.minuto; fin = null; carga = ev.agua_m3 || 0; }
+      if (ev.tipo === 'abastecimiento' && envio !== null) fin = ev.minuto;
+    });
+    if (envio === null) return null;
+    var info = { carga: Math.round(carga) };
+    if (fin !== null) {
+      if (mv - fin >= SALIDA) return null;
+      info.fase = 'saliendo'; info.p = (mv - fin) / SALIDA; return info;
+    }
+    var t = mv - envio;
+    if (t < LLEGADA) { info.fase = 'en_camino'; info.p = t / LLEGADA; }
+    else { info.fase = 'descargando'; info.p = Math.min(1, (t - LLEGADA) / DESCARGA); }
+    return info;
+  }
+
+  function nivelReservorio(lotes) {
+    return lotes.reduce(function (t, l) { return t + l.water_level; }, 0) / lotes.length;
+  }
+
+  var FASE_TEXTO = { en_camino: 'camiones en camino', descargando: 'camiones descargando', saliendo: 'abastecido' };
+
   function pintarKpis(lotes) {
     var mv = minutoVista();
     var riego = lotes.filter(function (l) { return l.estado === 'riego'; });
@@ -157,6 +189,10 @@
       ['Riegos aplicados en el día', String(riegos.length)],
       ['Agua aplicada en el día', num(aplicada) + ' <small>m³</small>']
     ];
+    var nivel = nivelReservorio(lotes), cis = cisternaVista();
+    var lento = cis && enVivo() && st.estado.velocidad_efectiva && st.estado.velocidad_efectiva < st.estado.velocidad;
+    kpis.push(['Reservorio' + (cis ? ' · ' + FASE_TEXTO[cis.fase] : '') + (lento ? ' (simulación a ' + st.estado.velocidad_efectiva + '×)' : ''),
+      '<span style="color:' + (nivel <= 20 ? '#FF9A8C' : (nivel < 40 ? '#F5C060' : '#8CCBFF')) + '">' + Math.round(nivel) + '</span> <small>%</small>']);
     $('kpis').innerHTML = kpis.map(function (k) {
       return '<div class="kpi"><span class="kpi-titulo">' + k[0] + '</span><span class="kpi-valor">' + k[1] + '</span></div>';
     }).join('');
@@ -167,7 +203,9 @@
     var play = $('btn-play');
     play.textContent = e.corriendo ? 'Pausar' : 'Reanudar';
     play.setAttribute('aria-label', e.corriendo ? 'Pausar simulación' : 'Reanudar simulación');
-    var vel = e.velocidades.map(function (v) {
+    var vels = e.velocidades || [];
+    $('velocidades').hidden = !vels.length;     // en la app publicada la simulación va a la hora real
+    var vel = vels.map(function (v) {
       return '<button type="button" data-vel="' + v + '" aria-pressed="' + (v === e.velocidad) + '">' + v + '×</button>';
     }).join('');
     if ($('velocidades').innerHTML !== vel) $('velocidades').innerHTML = vel;
@@ -178,12 +216,18 @@
 
   function pintarDias() {
     if (!st.estado) return;
-    var actual = fechaVista();
+    var actual = fechaVista(), mesPrevio = null, elegido = null;
     var html = st.dias.slice().reverse().map(function (d) {
-      return '<button type="button" data-dia="' + d.fecha + '" aria-pressed="' + (d.fecha === actual) + '"><b>' +
-        esc(d.en_vivo ? 'Hoy' : d.etiqueta) + '</b><small>' + (d.en_vivo ? 'en vivo' : 'archivo') + '</small></button>';
+      var mes = MESES_LARGOS[Number(d.fecha.slice(5, 7)) - 1] + ' ' + d.fecha.slice(0, 4), cab = '';
+      if (mes !== mesPrevio) { cab = '<div class="mes" role="presentation">' + mes + '</div>'; mesPrevio = mes; }
+      if (d.fecha === actual) elegido = d;
+      return cab + '<button type="button" role="option" data-dia="' + d.fecha + '" aria-selected="' + (d.fecha === actual) + '">' +
+        '<span>' + esc(d.en_vivo ? 'Hoy · ' + st.estado.fecha_etiqueta : d.etiqueta) + '</span><small>' + (d.en_vivo ? 'en vivo' : 'archivo') + '</small></button>';
     }).join('');
     if ($('dias').innerHTML !== html) $('dias').innerHTML = html;
+    var boton = elegido ? '<b>' + esc(elegido.en_vivo ? 'Hoy · ' + st.estado.fecha_etiqueta : elegido.etiqueta) + '</b><small>' +
+      (elegido.en_vivo ? 'en vivo' : 'archivo') + ' · ' + st.dias.length + ' días guardados</small>' : '<b>Elegir día</b>';
+    if ($('btn-dia-txt').innerHTML !== boton) $('btn-dia-txt').innerHTML = boton;
   }
 
   function pintarLinea() {
@@ -206,7 +250,7 @@
     $('carriles').innerHTML = html;
     $('marcadores').innerHTML = eventosDia().map(function (ev) {
       return '<i title="' + esc(ev.hora + ' · ' + ev.texto) + '" style="left:' + (ev.minuto / 1440 * 100) + '%;background:' +
-        (ev.tipo === 'riego' ? '#5AB0F0' : '#FF7A6B') + '"></i>';
+        (COLOR_EVENTO[ev.tipo] || '#FF7A6B') + '"></i>';
     }).join('');
     var barra = $('barra');
     if (document.activeElement !== barra || enVivo()) barra.value = mv;
@@ -227,7 +271,7 @@
         '<div><div class="fila-barra"><span class="suave">Humedad del suelo</span><b>' + Math.round(l.soil_moisture) + '</b></div>' +
         '<div class="pista"><div class="relleno" style="width:' + ancho + '%"></div></div></div>' +
         '<div class="mini"><div><small>Temp.</small><b>' + num(l.temperature, 1) + ' °C</b></div><div><small>Hum. aire</small><b>' +
-        Math.round(l.air_humidity) + ' %</b></div><div><small>Tanque</small><b>' + Math.round(l.water_level) + ' %</b></div></div>' +
+        Math.round(l.air_humidity) + ' %</b></div><div><small>Reservorio</small><b>' + Math.round(l.water_level) + ' %</b></div></div>' +
         extra +
         '<div class="lote-acciones">' +
         (vivo && l.estado === 'riego' ? '<button type="button" class="btn btn-regar" data-regar="' + l.id + '">Regar ahora</button>' : '') +
@@ -240,7 +284,7 @@
     var lista = eventosDia().filter(function (ev) { return ev.minuto <= mv; }).reverse().slice(0, 12);
     $('eventos').innerHTML = lista.length ? lista.map(function (ev) {
       return '<button type="button" class="evento" data-min="' + ev.minuto + '" data-lote="' + ev.lote + '"><i style="background:' +
-        (ev.tipo === 'riego' ? '#5AB0F0' : '#FF7A6B') + '"></i><span class="mono">' + esc(ev.hora) + '</span><span>' + esc(ev.texto) + '</span></button>';
+        (COLOR_EVENTO[ev.tipo] || '#FF7A6B') + '"></i><span class="mono">' + esc(ev.hora) + '</span><span>' + esc(ev.texto) + '</span></button>';
     }).join('') : '<p class="suave pequeno">Sin eventos hasta esta hora.</p>';
   }
 
@@ -296,6 +340,200 @@
     }
   }
 
+  // ---------- vista satelital (simulada) ----------
+  var CULTIVO = {
+    'Espárrago': { base: '#5E9A45', oscuro: '#3E6E2C', arboles: false },
+    'Palta': { base: '#3F7F3E', oscuro: '#2A5A2A', arboles: true },
+    'Arándano': { base: '#4C7F56', oscuro: '#315A3A', arboles: false },
+    'Caña de azúcar': { base: '#79AE4A', oscuro: '#567F30', arboles: false },
+    'Uva': { base: '#6A8F3E', oscuro: '#4A6A28', arboles: true },
+    'Alcachofa': { base: '#86A267', oscuro: '#61794A', arboles: false }
+  };
+  var ANGULOS = [20, 0, 90, 15, 0, 75];
+  var CORTO = { ok: 'Óptimo', vigilar: 'Vigilar', riego: 'Regar', regando: 'Regando' };
+  var sat = { clave: '', geo: null };
+
+  function geometriaSatelite(W) {
+    var angosto = W < 640;
+    var H = angosto ? 600 : Math.round(Math.min(440, Math.max(320, W * 0.36)));
+    var m = 14, banda = angosto ? 96 : 120, camino = 22, g = 8;
+    var ha = st.estado.lotes.map(function (l) { return l.ha; });
+    var filas = [[0, 2, 4], [1, 3, 5]];
+    var tot = filas.map(function (f) { return f.reduce(function (t, i) { return t + ha[i]; }, 0); });
+    var largo = (angosto ? H : W) - banda - 2 * m;
+    var ancho = (angosto ? W : H) - 2 * m - camino;
+    var cajas = [], v = m, via = 0;
+    filas.forEach(function (f, k) {
+      var alto = ancho * tot[k] / (tot[0] + tot[1]);
+      var u = banda + m;
+      f.forEach(function (i) {
+        var w = (largo - g * (f.length - 1)) * ha[i] / tot[k];
+        cajas[i] = { u0: u, u1: u + w, v0: v, v1: v + alto };
+        u += w + g;
+      });
+      if (k === 0) via = v + alto + camino / 2;
+      v += alto + camino;
+    });
+    function xy(u, vv) { return angosto ? [vv, u] : [u, vv]; }
+    var parcelas = cajas.map(function (c, i) {
+      var j = [[2, -3], [-3, 2], [3, 3], [-2, -2], [1, -2], [-2, 3]][i];
+      var esq = [xy(c.u0 + j[0], c.v0 + j[1]), xy(c.u1 - j[1], c.v0 - j[0] * 0.5), xy(c.u1 + j[1] * 0.5, c.v1 + j[0]), xy(c.u0 - j[0] * 0.5, c.v1 - j[1])];
+      var a = xy(c.u0, c.v0), b = xy(c.u1, c.v1);
+      return { puntos: esq.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' '),
+        x0: Math.min(a[0], b[0]), y0: Math.min(a[1], b[1]), x1: Math.max(a[0], b[0]), y1: Math.max(a[1], b[1]) };
+    });
+    return { W: W, H: H, m: m, banda: banda, camino: camino, via: via, angosto: angosto, parcelas: parcelas };
+  }
+
+  function construirSatelite() {
+    var cont = $('satelite');
+    var W = Math.round(cont.clientWidth);
+    if (!W) return;
+    var clave = W + '|' + st.estado.lotes.map(function (l) { return l.id; }).join(',');
+    if (clave === sat.clave) return;
+    var G = geometriaSatelite(W), A = G.angosto;
+    sat.clave = clave; sat.geo = G;
+    var defs = '<pattern id="sat-suelo" patternUnits="userSpaceOnUse" width="46" height="46"><rect width="46" height="46" fill="#2A2619"/>' +
+      '<circle cx="9" cy="11" r="1.6" fill="#363020"/><circle cx="31" cy="7" r="1.1" fill="#3A3424"/><circle cx="22" cy="30" r="2" fill="#332D1E"/><circle cx="40" cy="38" r="1.3" fill="#3A3424"/><circle cx="6" cy="40" r="1" fill="#332D1E"/></pattern>';
+    st.estado.lotes.forEach(function (l, i) {
+      var c = CULTIVO[l.cultivo] || CULTIVO['Espárrago'];
+      defs += c.arboles
+        ? '<pattern id="sat-p' + i + '" patternUnits="userSpaceOnUse" width="11" height="11" patternTransform="rotate(' + ANGULOS[i] + ')"><rect width="11" height="11" fill="#3A3322"/><circle cx="5.5" cy="5.5" r="4" fill="' + c.base + '"/><circle cx="4.5" cy="4.5" r="1.6" fill="' + c.oscuro + '" opacity=".5"/></pattern>'
+        : '<pattern id="sat-p' + i + '" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(' + ANGULOS[i] + ')"><rect width="7" height="7" fill="' + c.base + '"/><rect width="7" height="2.4" fill="' + c.oscuro + '"/></pattern>';
+      defs += '<clipPath id="sat-c' + i + '"><polygon points="' + G.parcelas[i].puntos + '"/></clipPath>';
+    });
+    var s = '<svg viewBox="0 0 ' + G.W + ' ' + G.H + '" role="img" aria-label="Vista aérea simulada de los 6 lotes"><defs>' + defs + '</defs>' +
+      '<rect width="' + G.W + '" height="' + G.H + '" fill="url(#sat-suelo)"/>';
+    // camino y canal
+    var cw = G.camino;
+    if (A) {
+      s += '<rect x="' + (G.via - cw / 2 + 3) + '" y="0" width="' + (cw - 6) + '" height="' + G.H + '" fill="#5B5240"/>' +
+        '<line x1="' + G.via + '" y1="0" x2="' + G.via + '" y2="' + G.H + '" stroke="#7D7258" stroke-dasharray="10 10"/>' +
+        '<line x1="' + (G.via - cw / 2 + 1) + '" y1="' + (G.banda - 10) + '" x2="' + (G.via - cw / 2 + 1) + '" y2="' + G.H + '" stroke="#3B8FD9" stroke-width="2.5"/>';
+    } else {
+      s += '<rect x="0" y="' + (G.via - cw / 2 + 3) + '" width="' + G.W + '" height="' + (cw - 6) + '" fill="#5B5240"/>' +
+        '<line x1="0" y1="' + G.via + '" x2="' + G.W + '" y2="' + G.via + '" stroke="#7D7258" stroke-dasharray="10 10"/>' +
+        '<line x1="' + (G.banda - 10) + '" y1="' + (G.via - cw / 2 + 1) + '" x2="' + G.W + '" y2="' + (G.via - cw / 2 + 1) + '" stroke="#3B8FD9" stroke-width="2.5"/>';
+    }
+    // reservorio
+    var rw = A ? 120 : G.banda - 2 * G.m - 6, rh = A ? G.banda - 2 * G.m - 14 : 120;
+    var rx = A ? G.via - rw / 2 : G.m, ry = A ? G.m : G.via - rh / 2;
+    s += '<g><rect id="sat-res-borde" x="' + rx + '" y="' + ry + '" width="' + rw + '" height="' + rh + '" rx="10" fill="#1B2A33" stroke="#4F6B7A" stroke-width="2"/>' +
+      '<clipPath id="sat-res"><rect x="' + rx + '" y="' + ry + '" width="' + rw + '" height="' + rh + '" rx="10"/></clipPath>' +
+      '<rect id="sat-agua" clip-path="url(#sat-res)" x="' + rx + '" y="' + ry + '" width="' + rw + '" height="' + rh + '" fill="#2D6E9E"/>' +
+      '<text x="' + (rx + rw / 2) + '" y="' + (ry + rh / 2 - 3) + '" text-anchor="middle" font-size="12" font-weight="600" fill="#E7EFEA">Reservorio</text>' +
+      '<text id="sat-agua-txt" x="' + (rx + rw / 2) + '" y="' + (ry + rh / 2 + 14) + '" text-anchor="middle" font-size="12" fill="#CFE8FF"></text></g>';
+    sat.res = { x: rx, y: ry, w: rw, h: rh };
+    sat.cerca = A ? ry + rh + 34 : rx + rw + 34;
+    sat.lejos = (A ? G.H : G.W) + 30;
+    // parcelas
+    st.estado.lotes.forEach(function (l, i) {
+      var p = G.parcelas[i], cx = (p.x0 + p.x1) / 2, cy = (p.y0 + p.y1) / 2;
+      var lw = Math.min(118, p.x1 - p.x0 - 10), diag = p.x1 - p.x0 + p.y1 - p.y0, lineas = '';
+      for (var k = -diag; k < diag; k += 16) {
+        lineas += '<line x1="' + (p.x0 + k) + '" y1="' + p.y0 + '" x2="' + (p.x0 + k + (p.y1 - p.y0)) + '" y2="' + p.y1 + '"/>';
+      }
+      s += '<g class="parcela" id="sat-l' + i + '" data-sel="' + i + '" tabindex="0" role="button" aria-label="' + esc(l.nombre + ', ' + l.cultivo) + '">' +
+        '<polygon points="' + p.puntos + '" fill="url(#sat-p' + i + ')"/>' +
+        '<polygon class="seco" points="' + p.puntos + '" fill="#8A6B3F" fill-opacity="0"/>' +
+        '<polygon class="tinte" points="' + p.puntos + '" fill-opacity="0"/>' +
+        '<g class="agua" clip-path="url(#sat-c' + i + ')" stroke="#BFE3FF" stroke-width="2" opacity=".85">' + lineas + '</g>' +
+        '<polygon class="borde" points="' + p.puntos + '" fill="none" stroke-width="3" stroke-linejoin="round"/>' +
+        '<rect class="sel" x="' + (p.x0 - 5) + '" y="' + (p.y0 - 5) + '" width="' + (p.x1 - p.x0 + 10) + '" height="' + (p.y1 - p.y0 + 10) + '" rx="8" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-dasharray="6 5"/>' +
+        '<g transform="translate(' + cx.toFixed(1) + ',' + cy.toFixed(1) + ')"><rect x="' + (-lw / 2) + '" y="-22" width="' + lw + '" height="44" rx="8" fill="#0E1714" fill-opacity=".82"/>' +
+        '<text y="-5" text-anchor="middle" font-size="12" font-weight="600" fill="#E7EFEA">' + esc(l.id + ' · ' + (lw < 110 ? l.cultivo.split(' ')[0] : l.cultivo)) + '</text>' +
+        '<text class="t2" y="12" text-anchor="middle" font-size="12" font-weight="600"></text></g></g>';
+    });
+    // camiones cisterna
+    var camion = function (dx) {
+      return '<g transform="translate(' + dx + ',0)"><g class="cam-cara">' +
+        '<rect x="-24" y="-7" width="34" height="14" rx="6" fill="#D5DDE2"/><rect x="-22" y="-2" width="30" height="4" fill="#3B8FD9"/>' +
+        '<rect x="12" y="-6.5" width="12" height="13" rx="3" fill="#F2B54A"/><rect x="19" y="-4.5" width="4" height="9" rx="1" fill="#24323A"/></g></g>';
+    };
+    s += '<g id="sat-cam" style="display:none"><line id="sat-chorro" stroke="#8CCBFF" stroke-width="3" stroke-dasharray="4 5" class="chorro"/>' +
+      '<g id="sat-cam-mov" class="cam-mov">' + camion(0) + camion(52) + camion(104) + '</g>' +
+      '<text id="sat-cam-txt" font-size="12" font-weight="600" fill="#FFE3A8" stroke="#211E14" stroke-width="4" paint-order="stroke"></text></g>';
+    // rosa de los vientos y nota
+    var nx = A ? G.W - G.m - 14 : G.m + 18, ny = A ? G.m + 30 : G.H - G.m - 34;
+    s += '<g><path d="M' + nx + ' ' + (ny - 18) + 'l7 18h-14z" fill="#E7EFEA"/><text x="' + nx + '" y="' + (ny + 14) + '" text-anchor="middle" font-size="12" font-weight="700" fill="#E7EFEA">N</text></g>' +
+      '<text x="' + G.m + '" y="' + (A ? G.m + 14 : G.H - G.m) + '" font-size="11.5" fill="#C7D6CD">Vista simulada</text>';
+    s += '</svg>';
+    $('satelite').innerHTML = s;
+  }
+
+  function pintarSatelite(lotes) {
+    construirSatelite();
+    if (!sat.geo) return;
+    lotes.forEach(function (l, i) {
+      var g = $('sat-l' + i);
+      if (!g) return;
+      var e = ESTILO[l.estado];
+      var clase = 'parcela e-' + l.estado + (st.sel === i ? ' marcada' : '');
+      if (g.getAttribute('class') !== clase) g.setAttribute('class', clase);
+      var seco = Math.max(0, Math.min(0.6, (760 - l.soil_moisture) / 320));
+      g.querySelector('.seco').setAttribute('fill-opacity', seco.toFixed(2));
+      var tinte = g.querySelector('.tinte');
+      tinte.setAttribute('fill', e.seg);
+      tinte.setAttribute('fill-opacity', l.estado === 'ok' ? '0' : (l.estado === 'regando' ? '.28' : '.22'));
+      var borde = g.querySelector('.borde');
+      borde.setAttribute('stroke', l.estado === 'ok' ? '#7FE0A6' : e.seg);
+      borde.setAttribute('stroke-width', l.estado === 'ok' ? '1.5' : '3.5');
+      borde.setAttribute('stroke-opacity', l.estado === 'ok' ? '.55' : '1');
+      var t2 = g.querySelector('.t2');
+      t2.textContent = pct(l.probabilidad) + ' · ' + CORTO[l.estado];
+      t2.setAttribute('fill', { ok: '#7FE0A6', vigilar: '#F5C060', riego: '#FF9A8C', regando: '#8CCBFF' }[l.estado]);
+    });
+    var nivel = lotes.reduce(function (t, l) { return t + l.water_level; }, 0) / lotes.length;
+    var r = sat.res, h = r.h * nivel / 100;
+    var agua = $('sat-agua');
+    agua.setAttribute('y', (r.y + r.h - h).toFixed(1));
+    agua.setAttribute('height', h.toFixed(1));
+    $('sat-agua-txt').textContent = Math.round(nivel) + ' %';
+    $('sat-res-borde').setAttribute('stroke', nivel <= 20 ? '#D9534A' : '#4F6B7A');
+    pintarCamiones();
+  }
+
+  function pintarCamiones() {
+    var G = sat.geo, cis = cisternaVista(), grupo = $('sat-cam');
+    if (!cis) { grupo.style.display = 'none'; return; }
+    var cerca = sat.cerca, lejos = sat.lejos, u, hacia = true, aparece = grupo.style.display === 'none';
+    // movimiento suave: acelera al salir y frena al llegar
+    var suave = function (x) { return x * x * (3 - 2 * x); };
+    if (cis.fase === 'en_camino') u = lejos + (cerca - lejos) * suave(cis.p);
+    else if (cis.fase === 'descargando') u = cerca;
+    else { u = cerca + (lejos + 160 - cerca) * suave(cis.p); hacia = false; }
+    grupo.style.display = '';
+    var mov = $('sat-cam-mov'), A = G.angosto;
+    if (aparece) mov.style.transition = 'none';   // al aparecer se colocan sin animar desde la posición anterior
+    mov.style.transform = A ? 'translate(' + G.via + 'px,' + u + 'px) rotate(90deg) scale(1.3)' : 'translate(' + u + 'px,' + G.via + 'px) scale(1.3)';
+    if (aparece) { mov.getBoundingClientRect(); mov.style.transition = ''; }
+    mov.querySelectorAll('.cam-cara').forEach(function (c) { c.setAttribute('transform', hacia ? 'scale(-1,1)' : ''); });
+    var chorro = $('sat-chorro'), r = sat.res;
+    chorro.style.display = cis.fase === 'descargando' ? '' : 'none';
+    if (A) { chorro.setAttribute('x1', G.via); chorro.setAttribute('x2', G.via); chorro.setAttribute('y1', cerca - 10); chorro.setAttribute('y2', r.y + r.h - 4); }
+    else { chorro.setAttribute('y1', G.via); chorro.setAttribute('y2', G.via); chorro.setAttribute('x1', cerca - 10); chorro.setAttribute('x2', r.x + r.w - 4); }
+    var texto = A
+      ? { en_camino: 'En camino · ' + num(cis.carga) + ' m³', descargando: 'Descargando · ' + Math.round(cis.p * 100) + ' %', saliendo: 'Camiones de salida' }[cis.fase]
+      : { en_camino: 'Cisternas en camino · ' + num(cis.carga) + ' m³', descargando: 'Descargando ' + num(cis.carga) + ' m³ · ' + Math.round(cis.p * 100) + ' %',
+        saliendo: 'Descarga terminada · camiones de salida' }[cis.fase];
+    var t = $('sat-cam-txt');
+    t.textContent = texto;
+    if (A) { t.setAttribute('x', G.via + 16); t.setAttribute('y', Math.min(G.H - 12, Math.max(r.y + r.h + 30, u + 20))); t.setAttribute('text-anchor', 'start'); }
+    else { t.setAttribute('x', Math.min(G.W - 12, Math.max(cerca + 20, u + 40))); t.setAttribute('y', G.via - 16); t.setAttribute('text-anchor', 'start'); }
+    if (!A && Number(t.getAttribute('x')) > G.W - 210) t.setAttribute('x', G.W - 210);
+    t.setAttribute('y', A ? t.getAttribute('y') : G.via - 20);
+  }
+
+  function aplicarModo() {
+    var sateliteActivo = st.modo === 'satelite';
+    document.querySelectorAll('[data-modo]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.modo === st.modo)); });
+    $('satelite').hidden = !sateliteActivo;
+    $('linea').classList.toggle('modo-satelite', sateliteActivo);
+    $('leyenda-ayuda').textContent = sateliteActivo
+      ? 'Arrastra la barra roja para ver el campo a cualquier hora. Toca un lote para ver su diagnóstico.'
+      : 'Arrastra la barra roja para revisar cualquier hora del día.';
+  }
+
   function pintarCampos() {
     if (!st.estado) return;
     var lotes = lotesVista();
@@ -304,6 +542,7 @@
     pintarControles();
     pintarDias();
     pintarLinea();
+    if (st.modo === 'satelite') pintarSatelite(lotes);
     pintarLotes(lotes);
     pintarEventos();
     pintarDetalle(lotes);
@@ -450,9 +689,35 @@
     var b = ev.target.closest('[data-vel]');
     if (b) controlar({ velocidad: Number(b.dataset.vel) });
   });
+  function menuDias(abrir) {
+    $('dias').hidden = !abrir;
+    $('btn-dia').setAttribute('aria-expanded', String(abrir));
+    if (abrir) {
+      var sel = $('dias').querySelector('[aria-selected="true"]') || $('dias').querySelector('[data-dia]');
+      if (sel) { sel.scrollIntoView({ block: 'nearest' }); sel.focus(); }
+    }
+  }
+  $('btn-dia').addEventListener('click', function () { menuDias($('dias').hidden); });
   $('dias').addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-dia]');
-    if (b) irA(b.dataset.dia, b.dataset.dia === hoy() ? null : 1430);
+    if (!b) return;
+    menuDias(false);
+    $('btn-dia').focus();
+    irA(b.dataset.dia, b.dataset.dia === hoy() ? null : 1430);
+  });
+  $('dias').addEventListener('keydown', function (ev) {
+    var items = [].slice.call($('dias').querySelectorAll('[data-dia]')), i = items.indexOf(document.activeElement);
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      var j = Math.max(0, Math.min(items.length - 1, i + (ev.key === 'ArrowDown' ? 1 : -1)));
+      if (items[j]) items[j].focus();
+    }
+  });
+  document.addEventListener('click', function (ev) {
+    if (!$('dias').hidden && !ev.target.closest('#selector-dia')) menuDias(false);
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && !$('dias').hidden) { menuDias(false); $('btn-dia').focus(); }
   });
 
   $('barra').addEventListener('input', function (ev) {
@@ -480,7 +745,7 @@
   $('eventos').addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-min]');
     if (!b) return;
-    st.sel = Number(b.dataset.lote);
+    if (Number(b.dataset.lote) >= 0) st.sel = Number(b.dataset.lote);
     irA(fechaVista(), Number(b.dataset.min));
   });
 
@@ -542,7 +807,32 @@
       .catch(function (err) { mensaje('msg-prueba', err.message, false); });
   });
 
+  $('modos').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-modo]');
+    if (!b) return;
+    st.modo = b.dataset.modo;
+    try { localStorage.setItem('riegoia-modo', st.modo); } catch (e) {}
+    aplicarModo();
+    pintarCampos();
+  });
+
+  function elegirParcela(ev) {
+    var p = ev.target.closest('[data-sel]');
+    if (!p) return;
+    if (ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ') return;
+    ev.preventDefault();
+    st.sel = Number(p.dataset.sel);
+    pintarCampos();
+    $('detalle').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  $('satelite').addEventListener('click', elegirParcela);
+  $('satelite').addEventListener('keydown', elegirParcela);
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () { if (st.estado && st.modo === 'satelite') { sat.clave = ''; pintarCampos(); } }).observe($('satelite'));
+  }
+
   // ---------- arranque ----------
+  aplicarModo();
   actualizarEstado().then(cargarDias);
   api('GET', '/api/usuarios').then(pintarUsuarios).catch(function () {});
   setInterval(actualizarEstado, 1000);

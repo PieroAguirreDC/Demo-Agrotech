@@ -19,7 +19,7 @@ from sqlalchemy import delete, func, insert, select
 from . import db
 from .correo import Notificador
 from .modelo import Diagnosticador, agua_requerida, psi
-from .simulacion import (DIAS_ARCHIVO, LOTES, VELOCIDADES, Granja, etiqueta_fecha, hm)
+from .simulacion import (DIAS_ARCHIVO, DIAS_GUARDADOS, LOTES, Granja, etiqueta_fecha, hm)
 
 ESTATICOS = Path(__file__).resolve().parent / 'static'
 MAX_USUARIOS = 50
@@ -84,7 +84,7 @@ class Lectura(BaseModel):
     soil_moisture: float = Field(..., ge=0, le=1023, description='Humedad del suelo (lectura del sensor, 0-1023)')
     temperature: float = Field(..., ge=-10, le=60, description='Temperatura del aire en °C')
     air_humidity: float = Field(..., ge=0, le=100, description='Humedad relativa del aire en %')
-    water_level: float = Field(..., ge=0, le=100, description='Nivel del tanque de agua en %')
+    water_level: float = Field(..., ge=0, le=100, description='Nivel del reservorio de agua en %')
     N: float = Field(..., ge=0, le=260, description='Nitrógeno del suelo')
     hora: int = Field(..., ge=0, le=23, description='Hora del día')
     area_ha: float = Field(1.0, gt=0, le=1000, description='Área del lote en hectáreas (para calcular el agua)')
@@ -100,7 +100,6 @@ class Edicion(BaseModel):
 
 class Control(BaseModel):
     corriendo: Optional[bool] = None
-    velocidad: Optional[int] = None
     auto: Optional[bool] = None
 
 
@@ -167,17 +166,16 @@ def estado():
 
 @app.post('/api/simulacion')
 def controlar(c: Control):
-    if c.velocidad is not None and c.velocidad not in VELOCIDADES:
-        raise HTTPException(400, f'velocidad debe ser una de {list(VELOCIDADES)}')
-    _granja().controlar(c.corriendo, c.velocidad, c.auto)
+    _granja().controlar(c.corriendo, c.auto)
     return _granja().estado()
 
 
 @app.post('/api/lotes/{id_lote}/regar')
 def regar(id_lote: str):
     i = _indice_lote(id_lote)
-    if not _granja().regar(i):
-        raise HTTPException(409, 'El lote ya se está regando')
+    motivo = _granja().regar(i)
+    if motivo:
+        raise HTTPException(409, motivo)
     return _granja().estado()
 
 
@@ -195,7 +193,7 @@ def editar(id_lote: str, e: Edicion):
 def dias():
     with db.engine.begin() as cx:
         fechas = [r[0] for r in cx.execute(
-            select(db.instantaneas.c.fecha).distinct().order_by(db.instantaneas.c.fecha.desc()).limit(DIAS_ARCHIVO + 1))]
+            select(db.instantaneas.c.fecha).distinct().order_by(db.instantaneas.c.fecha.desc()).limit(DIAS_GUARDADOS + 1))]
     actual = _granja().fecha
     return [{'fecha': f, 'etiqueta': 'Hoy' if f == actual else etiqueta_fecha(f), 'en_vivo': f == actual}
             for f in sorted(fechas)]
@@ -300,7 +298,7 @@ def monitoreo():
     variables = [('Humedad del suelo', 'soil_moisture', est_s['soil_moisture']),
                  ('Temperatura', 'temperature', est_s['temperature']),
                  ('Humedad del aire', 'air_humidity', est_s['air_humidity']),
-                 ('Nivel del tanque', 'water_level', est_a['water_level']),
+                 ('Nivel del reservorio', 'water_level', est_a['water_level']),
                  ('Nitrógeno (N)', 'N', est_a['N'])]
     drift = []
     for nombre, clave, est in variables:

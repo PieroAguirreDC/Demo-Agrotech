@@ -19,6 +19,15 @@ LECTURA_SECA = {'soil_moisture': 520, 'temperature': 31, 'air_humidity': 35, 'wa
 LECTURA_HUMEDA = {'soil_moisture': 880, 'temperature': 20, 'air_humidity': 75, 'water_level': 90, 'N': 220, 'hora': 7}
 
 
+def avanzar(granja, minutos):
+    """Adelanta el reloj de la simulación (que normalmente sigue la hora de Lima) y la hace avanzar."""
+    from datetime import date, datetime, timedelta
+    from app.simulacion import LIMA
+    t = datetime.combine(date.fromisoformat(granja.fecha), datetime.min.time(), LIMA) + timedelta(minutes=granja.minuto + minutos)
+    granja.reloj = lambda: t
+    granja.tick()
+
+
 @pytest.fixture(scope='module')
 def cliente():
     with TestClient(app) as c:
@@ -115,8 +124,17 @@ def test_regar_lote(cliente):
 
 
 def test_control_de_simulacion(cliente):
-    assert cliente.post('/api/simulacion', json={'velocidad': 15}).json()['velocidad'] == 15
-    assert cliente.post('/api/simulacion', json={'velocidad': 7}).status_code == 400
+    assert cliente.post('/api/simulacion', json={'corriendo': False}).json()['corriendo'] is False
+    assert cliente.post('/api/simulacion', json={'corriendo': True}).json()['corriendo'] is True
+
+
+def test_la_simulacion_sigue_la_fecha_de_lima(cliente):
+    from datetime import datetime
+    from app.simulacion import LIMA
+    e = cliente.get('/api/estado').json()
+    ahora = datetime.now(LIMA)
+    assert e['fecha'] == ahora.date().isoformat()
+    assert 0 <= ahora.hour * 60 + ahora.minute - e['minuto'] < 15
 
 
 def test_dias_archivados(cliente):
@@ -160,3 +178,83 @@ def test_pagina_principal(cliente):
     r = cliente.get('/')
     assert r.status_code == 200 and 'RiegoIA' in r.text
     assert cliente.get('/static/app.js').status_code == 200
+
+
+# ---------- reservorio y camiones cisterna ----------
+def test_reservorio_bajo_envia_camiones(cliente):
+    from app.main import estado_app
+    granja = estado_app['granja']
+    granja.res.cisterna = None          # sin camiones en curso al empezar la prueba
+    e = cliente.patch('/api/lotes/C1', json={'water_level': 18}).json()
+    assert e['reservorio']['nivel'] == pytest.approx(18, abs=0.5)
+    assert all(l['water_level'] == pytest.approx(18, abs=0.5) for l in e['lotes'])
+    granja.controlar(corriendo=True)
+    avanzar(granja, 1)
+    e = cliente.get('/api/estado').json()
+    assert e['reservorio']['cisterna']['fase'] == 'en_camino'
+    assert e['eventos'][0]['tipo'] == 'camiones' and e['eventos'][0]['lote'] == -1
+    assert e['reservorio']['cisterna']['carga_m3'] > 0
+    avanzar(granja, 70)                          # 60 min de viaje y parte de la descarga
+    e = cliente.get('/api/estado').json()
+    assert e['reservorio']['cisterna']['fase'] == 'descargando'
+    assert e['reservorio']['nivel'] > 18
+    assert e['reservorio']['cisterna']['entregado_m3'] > 0
+    avanzar(granja, 60)                          # termina la descarga en un solo viaje
+    e = cliente.get('/api/estado').json()
+    assert e['reservorio']['nivel'] > 80
+    assert [x['tipo'] for x in e['eventos'] if x['lote'] == -1][:2] == ['abastecimiento', 'camiones']
+
+
+def test_reservorio_no_se_llena_sin_camiones(cliente):
+    from app.main import estado_app
+    granja = estado_app['granja']
+    granja.res.cisterna = None
+    cliente.patch('/api/lotes/C1', json={'water_level': 50})
+    avanzar(granja, 15)
+    assert cliente.get('/api/estado').json()['reservorio']['nivel'] <= 50
+
+
+def test_no_se_riega_con_reservorio_vacio(cliente):
+    cliente.patch('/api/lotes/C2', json={'water_level': 2, 'soil_moisture': 450})
+    r = cliente.post('/api/lotes/C2/regar')
+    assert r.status_code == 409
+    assert 'reservorio' in r.json()['error']
+
+
+def test_los_dias_se_van_agregando(cliente):
+    from app.main import estado_app
+    from app.simulacion import MINUTOS_DIA
+    granja = estado_app['granja']
+    antes = cliente.get('/api/dias').json()
+    avanzar(granja, MINUTOS_DIA - granja.minuto + 5)     # pasa la medianoche
+    dias = cliente.get('/api/dias').json()
+    assert len(dias) == len(antes) + 1
+    assert dias[0]['fecha'] == antes[0]['fecha']          # no se borra el archivo
+    assert dias[-1]['en_vivo'] and dias[-2]['fecha'] == antes[-1]['fecha']
+
+
+def test_al_despertar_tras_varios_dias_se_completan_los_dias(cliente):
+    from datetime import date, timedelta
+    from app.main import estado_app
+    granja = estado_app['granja']
+    antes = cliente.get('/api/dias').json()
+    avanzar(granja, 3 * 24 * 60)                         # el servicio estuvo dormido 3 días
+    dias = cliente.get('/api/dias').json()
+    assert len(dias) == len(antes) + 3
+    fechas = [date.fromisoformat(d['fecha']) for d in dias]
+    assert all(b - a == timedelta(days=1) for a, b in zip(fechas, fechas[1:]))   # sin huecos
+    assert dias[-1]['en_vivo']
+
+
+def test_al_arrancar_se_descartan_datos_del_futuro():
+    from datetime import datetime, timedelta
+    from sqlalchemy import func, select
+    from app import db
+    from app.main import estado_app
+    from app.simulacion import LIMA, Granja
+    vieja = estado_app['granja']
+    hoy_simulado = datetime.fromisoformat(vieja.fecha).replace(tzinfo=LIMA)
+    nueva = Granja(vieja.diag, vieja.notif, reloj=lambda: hoy_simulado - timedelta(days=2))
+    assert nueva.fecha == (hoy_simulado - timedelta(days=2)).date().isoformat()
+    with db.engine.begin() as cx:
+        assert cx.execute(select(func.max(db.instantaneas.c.fecha))).scalar() <= nueva.fecha

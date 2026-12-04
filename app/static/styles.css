@@ -96,11 +96,21 @@ button { font: inherit; }
 .titulo-icono { display: flex; align-items: center; gap: 12px; }
 .controles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .dias { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.dias-lista { display: flex; flex-wrap: wrap; gap: 6px; }
-.dias-lista button { min-height: 44px; padding: 4px 12px; border: 1px solid var(--borde-2); border-radius: 9px; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; line-height: 1.2; background: var(--superficie); color: var(--texto-2); }
-.dias-lista button b { font-size: 14px; }
-.dias-lista button small { font-size: 11px; }
-.dias-lista button[aria-pressed="true"] { background: var(--verde); color: var(--fondo); }
+.selector-dia { position: relative; }
+.btn-dia { min-height: 44px; padding: 4px 12px 4px 14px; border: 1px solid var(--borde-2); border-radius: 9px; cursor: pointer; display: flex; align-items: center; gap: 12px; background: var(--superficie); color: var(--texto); }
+.btn-dia span { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.2; }
+.btn-dia b { font-size: 14px; }
+.btn-dia small { font-size: 11px; color: var(--texto-2); }
+.btn-dia svg { transition: transform .15s; }
+.btn-dia[aria-expanded="true"] svg { transform: rotate(180deg); }
+.menu-dias { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 240px; max-height: 340px; overflow-y: auto; padding: 6px; border: 1px solid var(--borde-2); border-radius: 10px; background: var(--superficie); box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
+.menu-dias[hidden] { display: none; }
+.menu-dias .mes { padding: 8px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--texto-2); }
+.menu-dias button { width: 100%; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 7px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: transparent; color: var(--texto); font-size: 14px; text-align: left; }
+.menu-dias button small { font-size: 11px; color: var(--texto-2); }
+.menu-dias button:hover, .menu-dias button:focus-visible { background: var(--borde-2); outline: none; }
+.menu-dias button[aria-selected="true"] { background: var(--verde); color: var(--fondo); font-weight: 600; }
+.menu-dias button[aria-selected="true"] small { color: var(--fondo); }
 .linea { display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 10px; row-gap: 6px; align-items: center; }
 .marcadores { position: relative; height: 18px; }
 .marcadores i { position: absolute; top: 3px; width: 4px; height: 12px; border-radius: 2px; margin-left: -2px; }
@@ -213,12 +223,36 @@ button { font: inherit; }
 .nota-ambar { color: var(--vig-fg); font-size: 13px; }
 .pie { text-align: center; }
 
+/* Vista satelital */
+.modos { margin-left: auto; }
+.satelite { position: relative; border-radius: 12px; overflow: hidden; background: #211E14; border: 1px solid var(--borde); }
+.satelite svg { display: block; width: 100%; height: auto; }
+.parcela { cursor: pointer; }
+.parcela:focus { outline: none; }
+.parcela:focus-visible .sel { display: inline; }
+.parcela .agua, .parcela .sel { display: none; }
+.parcela.e-regando .agua { display: inline; }
+.parcela.marcada .sel { display: inline; }
+.agua line { stroke-dasharray: 3 9; animation: fluir 0.9s linear infinite; }
+.parcela.e-riego .borde { animation: pulso 1.4s ease-in-out infinite; }
+.cam-mov { transition: transform 1s linear; }
+.chorro { animation: fluir 0.9s linear infinite; }
+@keyframes fluir { to { stroke-dashoffset: -12; } }
+.linea.modo-satelite .marcadores, .linea.modo-satelite .carriles, .linea.modo-satelite > span { display: none; }
+.linea.modo-satelite { grid-template-columns: minmax(0, 1fr); }
+@media (prefers-reduced-motion: reduce) {
+  .agua line, .parcela.e-riego .borde, .punto, .chorro { animation: none; }
+  .cam-mov { transition: none; }
+}
+
 @media (max-width: 640px) {
   .contenedor { padding-left: 16px; padding-right: 16px; }
   .reloj-hora { font-size: 18px; }
   .kpi-valor { font-size: 26px; }
   .linea { grid-template-columns: 34px minmax(0, 1fr); }
   .escala .horas span:nth-child(even) { display: none; }
+  .modos { margin-left: 0; }
+  .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .kpi { padding: 12px 14px; }
 }
