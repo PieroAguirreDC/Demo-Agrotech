@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 from sqlalchemy import (Column, Float, Integer, MetaData, String, Table, Text,
-                        create_engine)
+                        create_engine, text)
 
 RAIZ = Path(__file__).resolve().parent.parent
 
@@ -62,7 +62,7 @@ eventos = Table(
     Column('fecha', String(10), index=True, nullable=False),
     Column('minuto', Integer, nullable=False),
     Column('lote', Integer, nullable=False),
-    Column('tipo', String(10), nullable=False),
+    Column('tipo', String(20), nullable=False),
     Column('texto', String(200)),
     Column('agua_m3', Float),
 )
@@ -70,3 +70,10 @@ eventos = Table(
 
 def crear_tablas():
     meta.create_all(engine)
+    if engine.dialect.name == 'postgresql':
+        # bases creadas con la primera versión: eventos.tipo era VARCHAR(10) y no cabe «abastecimiento»
+        with engine.begin() as cx:
+            largo = cx.execute(text("SELECT character_maximum_length FROM information_schema.columns "
+                                    "WHERE table_name = 'eventos' AND column_name = 'tipo'")).scalar()
+            if largo is not None and largo < 20:
+                cx.execute(text('ALTER TABLE eventos ALTER COLUMN tipo TYPE VARCHAR(20)'))
