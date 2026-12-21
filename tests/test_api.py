@@ -264,3 +264,129 @@ def test_al_arrancar_se_descartan_datos_del_futuro():
     assert nueva.fecha == (hoy_simulado - timedelta(days=2)).date().isoformat()
     with db.engine.begin() as cx:
         assert cx.execute(select(func.max(db.instantaneas.c.fecha))).scalar() <= nueva.fecha
+
+
+# ---------- trazabilidad de jabas ----------
+def _ayer():
+    from datetime import date, timedelta
+    from app.main import estado_app
+    return (date.fromisoformat(estado_app['granja'].fecha) - timedelta(days=1)).isoformat()
+
+
+def test_viajes_del_dia_son_deterministas():
+    from app import trazabilidad as traza
+    clave = lambda vs: [(v['codigo'], v['marcas'], v['jabas'], v['placa']) for v in vs]
+    a = clave(traza.viajes_del_dia('2026-12-01'))
+    traza.viajes_del_dia.cache_clear()
+    b = traza.viajes_del_dia('2026-12-01')
+    assert a == clave(b)
+    assert len(b) == 60 and {v['lote'] for v in b} == set(range(6))
+    assert all(len(v['marcas']) == 5 and v['marcas'] == sorted(v['marcas']) for v in b)
+
+
+def test_uno_de_cada_cuatro_viajes_pasa_el_limite_rojo():
+    from app import trazabilidad as traza
+    alertas = traza.alertas_del_dia('2026-12-01')
+    rojos = [a for a in alertas if a['nivel'] == 'rojo']
+    assert len({a['viaje']['codigo'] for a in rojos}) == len(rojos) == 18     # 3 viajes por lote
+    for a in rojos:                                                              # antes del rojo hubo amarillo
+        assert any(b['nivel'] == 'amarillo' and b['viaje'] is a['viaje'] and b['etapa'] == a['etapa']
+                   and b['minuto'] < a['minuto'] for b in alertas)
+
+
+def test_los_limites_se_acortan_con_calor_y_aire_seco():
+    from app import trazabilidad as traza
+    _, _, vpd_manana = traza.clima(24, 6 * 60)
+    _, _, vpd_tarde = traza.clima(24, 15 * 60)
+    assert vpd_tarde > vpd_manana
+    assert 0.75 <= traza.factor_clima(vpd_tarde) < traza.factor_clima(vpd_manana) <= 1.1
+
+
+def test_trazabilidad_de_un_dia_pasado(cliente):
+    d = cliente.get('/api/trazabilidad', params={'fecha': _ayer()}).json()
+    assert d['en_vivo'] is False and d['hora'] == '23:59'
+    assert [e['id'] for e in d['etapas']] == ['campo', 'transito', 'acopio', 'despacho']
+    k = d['kpis']
+    assert k['viajes_en_planta'] == k['viajes_dia'] == 60 and k['viajes_en_curso'] == 0
+    assert k['alertas_rojas'] == 18 and k['a_tiempo_pct'] == 70.0
+    assert sum(t['sobre_rojo'] for t in d['tiempos']) == 18
+    assert all(not c for c in d['columnas'].values())
+    assert 0 < k['merma_pct'] < 0.6 and k['kg'] == round(k['jabas'] * 1.5, 1)
+
+
+def test_trazabilidad_a_una_hora_del_dia(cliente):
+    d = cliente.get('/api/trazabilidad', params={'fecha': _ayer(), 'minuto': 9 * 60}).json()
+    assert d['hora'] == '09:00'
+    assert sum(len(c) for c in d['columnas'].values()) == d['kpis']['viajes_en_curso'] > 0
+    assert d['alertas'] and all(a['minuto'] <= 540 for a in d['alertas'])
+    temprano = cliente.get('/api/trazabilidad', params={'fecha': _ayer(), 'minuto': 0}).json()
+    assert temprano['kpis']['viajes_iniciados'] == 0 and temprano['alertas'] == []
+
+
+def test_trazabilidad_en_vivo_no_muestra_el_futuro(cliente):
+    from app.main import estado_app
+    g = estado_app['granja']
+    d = cliente.get('/api/trazabilidad').json()
+    assert d['en_vivo'] and d['fecha'] == g.fecha and d['minuto'] == g.minuto
+    assert cliente.get('/api/trazabilidad', params={'minuto': 1439}).json()['minuto'] == g.minuto
+
+
+def test_trazabilidad_fechas_invalidas(cliente):
+    from datetime import date, timedelta
+    from app.main import estado_app
+    hoy = date.fromisoformat(estado_app['granja'].fecha)
+    assert cliente.get('/api/trazabilidad', params={'fecha': '21-12-2026'}).status_code == 400
+    assert cliente.get('/api/trazabilidad', params={'fecha': '2026-02-30'}).status_code == 400
+    assert cliente.get('/api/trazabilidad', params={'fecha': (hoy + timedelta(days=1)).isoformat()}).status_code == 404
+    assert cliente.get('/api/trazabilidad', params={'fecha': (hoy - timedelta(days=200)).isoformat()}).status_code == 404
+    assert cliente.get('/api/trazabilidad', params={'minuto': 2000}).status_code == 400
+
+
+def test_buscar_por_jaba_viaje_pallet_y_placa(cliente):
+    from app import trazabilidad as traza
+    ayer = _ayer()
+    v = traza.viajes_del_dia(ayer)[10]
+    qr = f"j{ayer.replace('-', '')}{traza.LOTES[v['lote']]['id']}{v['k']:02d}03"
+    r = cliente.get('/api/trazabilidad/buscar', params={'codigo': qr}).json()
+    assert r['tipo'] == 'jaba' and r['jaba']['numero'] == 3 and r['viajes'][0]['codigo'] == v['codigo']
+    assert [x['nombre'] for x in r['viajes'][0]['marcajes']][0] == 'Cosecha'
+    assert all(x['hecho'] for x in r['viajes'][0]['marcajes'])
+    assert cliente.get('/api/trazabilidad/buscar', params={'codigo': v['codigo']}).json()['tipo'] == 'viaje'
+    pallet = cliente.get('/api/trazabilidad/buscar', params={'codigo': v['pallet']}).json()
+    assert pallet['viajes'][0]['codigo'] == v['codigo']
+    placa = cliente.get('/api/trazabilidad/buscar', params={'codigo': v['placa'], 'fecha': ayer}).json()
+    assert placa['tipo'] == 'placa' and len(placa['viajes']) == 10
+    assert v['codigo'] in [x['codigo'] for x in placa['viajes']]
+
+
+def test_buscar_codigos_que_no_existen(cliente):
+    ymd = _ayer().replace('-', '')
+    assert cliente.get('/api/trazabilidad/buscar', params={'codigo': 'hola'}).status_code == 400
+    assert cliente.get('/api/trazabilidad/buscar', params={'codigo': f'J{ymd}A10199'}).status_code == 404
+    assert cliente.get('/api/trazabilidad/buscar', params={'codigo': f'V{ymd}-A1-11'}).status_code == 404
+    assert cliente.get('/api/trazabilidad/buscar', params={'codigo': 'V20991231-A1-01'}).status_code == 404
+
+
+def test_alerta_roja_se_envia_por_correo_una_sola_vez(cliente):
+    from sqlalchemy import select
+    from app import db
+    from app import trazabilidad as traza
+    from app.main import estado_app
+    ayer = _ayer()
+    rojas = [a for a in traza.alertas_del_dia(ayer) if a['nivel'] == 'rojo']
+    roja = next(a for a in rojas if sum(b['minuto'] == a['minuto'] for b in rojas) == 1)
+    cliente.post('/api/usuarios', json={'email': 'traza@ejemplo.com'})
+
+    def enviados():
+        with db.engine.begin() as cx:
+            return cx.execute(select(db.envios.c.asunto).where(db.envios.c.tipo == 'trazabilidad')
+                              .order_by(db.envios.c.id)).all()
+    antes = len(enviados())
+    avisos = traza.AvisosTrazabilidad(estado_app['notif'], ayer, roja['minuto'] - 1)
+    assert avisos.revisar(ayer, roja['minuto']) == 1
+    assert avisos.revisar(ayer, roja['minuto']) == 0
+    filas = enviados()
+    assert len(filas) == antes + 1 and roja['viaje']['codigo'] in filas[-1][0]
+    # tras un apagado largo no se mandan de golpe las alertas que ya pasaron
+    assert traza.AvisosTrazabilidad(estado_app['notif'], ayer, 0).revisar(ayer, traza.FIN_DIA) == 0
+    cliente.request('DELETE', '/api/usuarios', json={'email': 'traza@ejemplo.com'})
