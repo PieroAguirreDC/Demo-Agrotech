@@ -77,7 +77,7 @@
   function normalizar(l, i) {
     var meta = st.estado.lotes[i];
     return {
-      id: meta.id, nombre: meta.nombre, cultivo: meta.cultivo, ha: meta.ha,
+      id: meta.id, nombre: meta.nombre, cultivo: meta.cultivo, variedad: meta.variedad, ha: meta.ha,
       soil_moisture: l.soil_moisture, temperature: l.temperature, air_humidity: l.air_humidity,
       water_level: l.water_level, N: l.N,
       probabilidad: l.prob != null ? l.prob : l.probabilidad,
@@ -146,7 +146,7 @@
     var color = vivo ? (e.corriendo ? '#FF5A48' : '#9FB3A8') : '#F2B54A';
     $('punto-vivo').style.background = color;
     $('estado-vivo').style.color = vivo ? (e.corriendo ? '#FF9A8C' : '#9FB3A8') : '#F5C060';
-    $('t-camara').textContent = esHoy() ? 'Actividad de hoy en los cultivos' : 'Actividad del ' + dia;
+    $('t-camara').textContent = esHoy() ? 'Actividad de hoy en los lotes de arándano' : 'Actividad del ' + dia;
   }
 
   // Camiones cisterna: la fase se deduce del momento en que se enviaron (mismos tiempos que el servidor).
@@ -266,7 +266,7 @@
       if (l.estado === 'regando') extra = '<div class="regando-txt">Riego en curso · faltan ' + l.riego_restante + ' min</div>';
       return '<article class="lote e-' + l.estado + (st.sel === i ? ' sel' : '') + '">' +
         '<div class="lote-cab"><div><span class="lote-nombre">' + esc(l.nombre) + '</span><span class="lote-sub">' +
-        esc(l.cultivo) + ' · ' + l.ha + ' ha</span></div><span class="chip">' + e.etiqueta + '</span></div>' +
+        esc(l.cultivo + ' ' + l.variedad) + ' · ' + l.ha + ' ha</span></div><span class="chip">' + e.etiqueta + '</span></div>' +
         '<div class="lote-prob"><b>' + pct(l.probabilidad) + '</b><span class="suave pequeno">probabilidad de riego</span></div>' +
         '<div><div class="fila-barra"><span class="suave">Humedad del suelo</span><b>' + Math.round(l.soil_moisture) + '</b></div>' +
         '<div class="pista"><div class="relleno" style="width:' + ancho + '%"></div></div></div>' +
@@ -290,7 +290,7 @@
 
   function pintarDetalle(lotes) {
     var l = lotes[st.sel], vivo = enVivo(), e = ESTILO[l.estado];
-    $('t-detalle').textContent = l.nombre + ' · ' + l.cultivo;
+    $('t-detalle').textContent = l.nombre + ' · ' + l.cultivo + ' ' + l.variedad;
     var dia = (st.dias.filter(function (d) { return d.fecha === st.dia; })[0] || {}).etiqueta || '';
     $('detalle-nota').textContent = vivo
       ? 'Las lecturas cambian solas. Mueve un valor para probar un escenario: el diagnóstico se recalcula y la simulación sigue desde ahí.'
@@ -342,12 +342,11 @@
 
   // ---------- vista satelital (simulada) ----------
   var CULTIVO = {
-    'Espárrago': { base: '#5E9A45', oscuro: '#3E6E2C', arboles: false },
-    'Palta': { base: '#3F7F3E', oscuro: '#2A5A2A', arboles: true },
-    'Arándano': { base: '#4C7F56', oscuro: '#315A3A', arboles: false },
-    'Caña de azúcar': { base: '#79AE4A', oscuro: '#567F30', arboles: false },
-    'Uva': { base: '#6A8F3E', oscuro: '#4A6A28', arboles: true },
-    'Alcachofa': { base: '#86A267', oscuro: '#61794A', arboles: false }
+    'Biloxi': { base: '#4C7F56', oscuro: '#315A3A', arboles: false },
+    'Ventura': { base: '#45785A', oscuro: '#2C553D', arboles: false },
+    'Emerald': { base: '#5A8A52', oscuro: '#3B6236', arboles: false },
+    'Sekoya Pop': { base: '#3F7350', oscuro: '#284F35', arboles: false },
+    'Atlas Blue': { base: '#52835C', oscuro: '#355C3E', arboles: false }
   };
   var ANGULOS = [20, 0, 90, 15, 0, 75];
   var CORTO = { ok: 'Óptimo', vigilar: 'Vigilar', riego: 'Regar', regando: 'Regando' };
@@ -396,7 +395,7 @@
     var defs = '<pattern id="sat-suelo" patternUnits="userSpaceOnUse" width="46" height="46"><rect width="46" height="46" fill="#2A2619"/>' +
       '<circle cx="9" cy="11" r="1.6" fill="#363020"/><circle cx="31" cy="7" r="1.1" fill="#3A3424"/><circle cx="22" cy="30" r="2" fill="#332D1E"/><circle cx="40" cy="38" r="1.3" fill="#3A3424"/><circle cx="6" cy="40" r="1" fill="#332D1E"/></pattern>';
     st.estado.lotes.forEach(function (l, i) {
-      var c = CULTIVO[l.cultivo] || CULTIVO['Espárrago'];
+      var c = CULTIVO[l.variedad] || CULTIVO['Biloxi'];
       defs += c.arboles
         ? '<pattern id="sat-p' + i + '" patternUnits="userSpaceOnUse" width="11" height="11" patternTransform="rotate(' + ANGULOS[i] + ')"><rect width="11" height="11" fill="#3A3322"/><circle cx="5.5" cy="5.5" r="4" fill="' + c.base + '"/><circle cx="4.5" cy="4.5" r="1.6" fill="' + c.oscuro + '" opacity=".5"/></pattern>'
         : '<pattern id="sat-p' + i + '" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(' + ANGULOS[i] + ')"><rect width="7" height="7" fill="' + c.base + '"/><rect width="7" height="2.4" fill="' + c.oscuro + '"/></pattern>';
@@ -433,7 +432,7 @@
       for (var k = -diag; k < diag; k += 16) {
         lineas += '<line x1="' + (p.x0 + k) + '" y1="' + p.y0 + '" x2="' + (p.x0 + k + (p.y1 - p.y0)) + '" y2="' + p.y1 + '"/>';
       }
-      s += '<g class="parcela" id="sat-l' + i + '" data-sel="' + i + '" tabindex="0" role="button" aria-label="' + esc(l.nombre + ', ' + l.cultivo) + '">' +
+      s += '<g class="parcela" id="sat-l' + i + '" data-sel="' + i + '" tabindex="0" role="button" aria-label="' + esc(l.nombre + ', ' + l.cultivo + ' ' + l.variedad) + '">' +
         '<polygon points="' + p.puntos + '" fill="url(#sat-p' + i + ')"/>' +
         '<polygon class="seco" points="' + p.puntos + '" fill="#8A6B3F" fill-opacity="0"/>' +
         '<polygon class="tinte" points="' + p.puntos + '" fill-opacity="0"/>' +
@@ -441,7 +440,7 @@
         '<polygon class="borde" points="' + p.puntos + '" fill="none" stroke-width="3" stroke-linejoin="round"/>' +
         '<rect class="sel" x="' + (p.x0 - 5) + '" y="' + (p.y0 - 5) + '" width="' + (p.x1 - p.x0 + 10) + '" height="' + (p.y1 - p.y0 + 10) + '" rx="8" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-dasharray="6 5"/>' +
         '<g transform="translate(' + cx.toFixed(1) + ',' + cy.toFixed(1) + ')"><rect x="' + (-lw / 2) + '" y="-22" width="' + lw + '" height="44" rx="8" fill="#0E1714" fill-opacity=".82"/>' +
-        '<text y="-5" text-anchor="middle" font-size="12" font-weight="600" fill="#E7EFEA">' + esc(l.id + ' · ' + (lw < 110 ? l.cultivo.split(' ')[0] : l.cultivo)) + '</text>' +
+        '<text y="-5" text-anchor="middle" font-size="12" font-weight="600" fill="#E7EFEA">' + esc(l.id + ' · ' + (lw < 110 ? l.variedad.split(' ')[0] : l.variedad)) + '</text>' +
         '<text class="t2" y="12" text-anchor="middle" font-size="12" font-weight="600"></text></g></g>';
     });
     // camiones cisterna
@@ -572,8 +571,8 @@
     var ultimo = a.ultimo;
     if (!ultimo && st.estado) {
       var peor = st.estado.lotes.reduce(function (x, l) { return l.probabilidad > x.probabilidad ? l : x; });
-      ultimo = { asunto: peor.nombre + ' (' + peor.cultivo + ') necesita riego',
-        cuerpo: 'A las ' + st.estado.hora + ' el ' + peor.nombre + ' (' + peor.cultivo + ', ' + peor.ha + ' ha) necesita riego. Agua recomendada: ' + Math.round(peor.agua_m3) + ' m³.' };
+      ultimo = { asunto: peor.nombre + ' (' + peor.cultivo + ' ' + peor.variedad + ') necesita riego',
+        cuerpo: 'A las ' + st.estado.hora + ' el ' + peor.nombre + ' (' + peor.cultivo + ' ' + peor.variedad + ', ' + peor.ha + ' ha) necesita riego. Agua recomendada: ' + Math.round(peor.agua_m3) + ' m³.' };
     }
     if (ultimo) { $('correo-asunto').textContent = ultimo.asunto; $('correo-texto').textContent = ultimo.cuerpo; }
   }
