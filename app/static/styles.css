@@ -245,6 +245,65 @@ button { font: inherit; }
   .cam-mov { transition: none; }
 }
 
+/* Trazabilidad */
+.insignia.roja { background: var(--rie); color: #fff; }
+.pestanas button[aria-pressed="true"] .insignia.roja { background: var(--fondo); color: var(--rie-fg); }
+.traza-controles { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; }
+.campo-sel { display: flex; flex-direction: column; gap: 4px; }
+.campo-sel select { min-height: 44px; min-width: 170px; padding: 0 12px; border: 1px solid var(--borde-2); border-radius: 9px; background: var(--superficie); color: var(--texto); font: inherit; }
+.traza-hora { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.tablero { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.columna-etapa { min-width: 0; background: var(--fondo); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.etapa-cab { display: flex; flex-direction: column; line-height: 1.35; padding: 2px 4px 8px; border-bottom: 1px solid var(--borde); }
+.etapa-cab b { font-family: var(--titulos); font-size: 16px; display: flex; align-items: center; gap: 8px; }
+.cuenta { min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--borde-2); font-family: var(--mono); font-size: 12px; line-height: 20px; text-align: center; }
+.vacio { padding: 6px 4px; }
+.viaje { width: 100%; text-align: left; border: 1px solid var(--d); border-left-width: 4px; border-radius: 10px; padding: 10px 12px; background: var(--superficie); color: var(--texto); display: flex; flex-direction: column; gap: 6px; cursor: pointer; font-size: 14px; }
+.viaje:hover { filter: brightness(1.15); }
+.viaje-cab, .viaje-pie { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 8px; }
+.viaje-pie b { color: var(--c); }
+.pista-limite { position: relative; display: block; overflow: visible; }
+.pista-limite .relleno { display: block; background: var(--c); }
+.pista-limite i { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--vig-fg); }
+.kpis.seis { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.fila-dev.arriba { align-items: flex-start; }
+.alertas-traza { max-height: 560px; overflow-y: auto; }
+.alertas-traza > * { flex-shrink: 0; }
+.evento small { display: block; }
+.enlace { min-height: 32px; padding: 0; border: 0; background: none; color: var(--ok-fg); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font-size: inherit; }
+.tabla-scroll.alto { max-height: 560px; overflow-y: auto; }
+.tabla-scroll.alto thead th { position: sticky; top: 0; z-index: 1; background: var(--superficie); }
+.recorrido { background: var(--fondo); border-radius: 12px; padding: 10px 14px; }
+.recorrido + .recorrido { margin-top: 8px; }
+.recorrido summary { min-height: 40px; cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; list-style: none; }
+.recorrido summary::-webkit-details-marker { display: none; }
+.recorrido summary::before { content: '▸'; color: var(--suave); }
+.recorrido[open] summary::before { content: '▾'; }
+.pasos { list-style: none; margin: 10px 0; padding: 0; display: flex; flex-direction: column; }
+.paso { position: relative; min-height: 30px; padding-left: 24px; display: flex; align-items: center; gap: 12px; color: var(--suave); }
+.paso::before { content: ''; position: absolute; left: 4px; width: 12px; height: 12px; border-radius: 999px; border: 2px solid var(--borde-2); background: var(--fondo); box-sizing: border-box; }
+.paso.hecho { color: var(--texto); }
+.paso.hecho::before { border-color: var(--verde); background: var(--verde); }
+.paso-hora { min-width: 46px; color: var(--texto-2); }
+.tramo { position: relative; padding: 6px 0 6px 82px; font-size: 14px; }
+.tramo::before { content: ''; position: absolute; left: 9px; top: 0; bottom: 0; width: 2px; background: var(--d, var(--borde-2)); }
+.tramo .chip { margin-left: 4px; }
+.tramo small { display: block; }
+.recorrido p .mono { white-space: nowrap; }
+@media (max-width: 900px) {
+  .tablero { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .tablero { grid-template-columns: minmax(0, 1fr); }
+  .tramo { padding-left: 34px; }
+  .campo-sel, .campo-sel select { width: 100%; }
+  .traza-controles .btn { width: 100%; }
+}
+@media (max-width: 640px) {
+  .kpis.seis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .traza-hora .horas span:nth-child(even) { display: none; }
+}
+
 @media (max-width: 640px) {
   .contenedor { padding-left: 16px; padding-right: 16px; }
   .reloj-hora { font-size: 18px; }

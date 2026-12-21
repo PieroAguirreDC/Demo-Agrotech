@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RiegoIA · Dashboard de riego</title>
+<title>RiegoIA · Riego y trazabilidad de arándano</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%235FD08F'/%3E%3Cpath d='M16 6.5c-4.2 5.2-6.3 8.5-6.3 11.4a6.3 6.3 0 0 0 12.6 0c0-2.9-2.1-6.2-6.3-11.4z' fill='none' stroke='%230E1714' stroke-width='2.2'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -21,6 +21,7 @@
     </div>
     <nav class="pestanas" aria-label="Secciones">
       <button type="button" data-tab="campos" aria-pressed="true">Campos</button>
+      <button type="button" data-tab="trazabilidad" aria-pressed="false">Trazabilidad <span class="insignia roja" id="insignia-traza" title="Viajes en rojo ahora" hidden>0</span></button>
       <button type="button" data-tab="usuarios" aria-pressed="false">Usuarios y avisos <span class="insignia" id="insignia-usuarios">0</span></button>
       <button type="button" data-tab="dev" aria-pressed="false">Dev · Monitoreo</button>
     </nav>
@@ -128,13 +129,76 @@
     </section>
   </section>
 
+  <!-- ===================== TRAZABILIDAD ===================== -->
+  <section id="vista-trazabilidad" class="vista" hidden>
+    <section class="panel camara" aria-labelledby="t-traza">
+      <div>
+        <h1 id="t-traza" class="titulo-grande">Trazabilidad de jabas de arándano</h1>
+        <p class="suave">Cada viaje se marca al cosechar, al salir del lote, al llegar al acopio, al paletizar y al salir a planta. Si una etapa pasa su tiempo límite salta una alerta, porque mientras la fruta espera fuera del frío pierde peso.</p>
+      </div>
+      <div class="traza-controles">
+        <label class="campo-sel"><span class="etiqueta-suave">Día</span><select id="traza-dia"></select></label>
+        <div class="traza-hora">
+          <label for="traza-barra" class="etiqueta-suave">Hora: <b class="mono" id="traza-hora">--:--</b></label>
+          <input id="traza-barra" class="barra" type="range" min="300" max="1140" step="1" value="300">
+          <div class="horas"><span>05:00</span><span>07:00</span><span>09:00</span><span>11:00</span><span>13:00</span><span>15:00</span><span>17:00</span><span>19:00</span></div>
+        </div>
+        <button type="button" class="btn btn-vivo" id="traza-vivo">Ir a EN VIVO</button>
+      </div>
+    </section>
+
+    <div class="kpis seis" id="kpis-traza"></div>
+
+    <section class="panel" aria-labelledby="t-tablero">
+      <div class="fila-titulo"><h2 id="t-tablero">Dónde está cada viaje</h2><span class="suave pequeno" id="tablero-nota"></span></div>
+      <div class="tablero" id="tablero"></div>
+      <div class="leyenda">
+        <span><i class="c-ok"></i>A tiempo</span>
+        <span><i class="c-vigilar"></i>Pasó el límite amarillo</span>
+        <span><i class="c-riego"></i>Pasó el límite rojo</span>
+        <span class="suave">Toca un viaje para ver su recorrido.</span>
+      </div>
+    </section>
+
+    <div class="fila-dev arriba">
+      <section class="panel ancho" aria-labelledby="t-buscar">
+        <h2 id="t-buscar">Buscar una jaba, un viaje, un pallet o una placa</h2>
+        <form id="form-buscar" class="formulario" novalidate>
+          <label for="codigo">Código</label>
+          <div class="fila-form">
+            <input id="codigo" type="text" autocomplete="off" spellcheck="false" maxlength="40" placeholder="QR de jaba, viaje, pallet o placa">
+            <button type="submit" class="btn btn-primario">Buscar</button>
+          </div>
+          <span class="suave pequeno" id="ejemplos-codigo"></span>
+          <span class="mensaje" id="msg-buscar" role="alert"></span>
+        </form>
+        <div id="resultado" aria-live="polite"><p class="suave pequeno">Toca un viaje del tablero, una alerta o un código de la tabla para ver su recorrido.</p></div>
+      </section>
+      <section class="panel" aria-labelledby="t-alertas">
+        <div class="fila-titulo"><h2 id="t-alertas">Alertas</h2><span class="suave pequeno">Las rojas también llegan por correo</span></div>
+        <div id="alertas-traza" class="eventos-lista alertas-traza"></div>
+      </section>
+    </div>
+
+    <section class="panel" aria-labelledby="t-tiempos">
+      <div class="fila-titulo"><h2 id="t-tiempos">Tiempo por etapa</h2><span class="suave pequeno">Etapas ya terminadas a la hora elegida</span></div>
+      <div class="tabla-scroll"><table class="tabla" id="tabla-tiempos"></table></div>
+      <p class="suave pequeno">Los límites de la tabla son los de referencia. En cada viaje se acortan hasta un 25 % con calor y aire seco (déficit de presión de vapor alto), porque la fruta se deshidrata más rápido. La merma estimada va de 0,20 a 0,29 % del peso por hora según la etapa.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="t-viajes">
+      <div class="fila-titulo"><h2 id="t-viajes">Viajes del día</h2><span class="suave pequeno" id="viajes-nota"></span></div>
+      <div class="tabla-scroll alto"><table class="tabla" id="tabla-viajes"></table></div>
+    </section>
+  </section>
+
   <!-- ===================== USUARIOS ===================== -->
   <section id="vista-usuarios" class="vista" hidden>
     <div class="dos-columnas">
       <div class="columna">
         <section class="panel" aria-labelledby="t-registro">
           <h2 id="t-registro" class="titulo-grande">Recibe avisos de riego</h2>
-          <p>Registra tu correo y te escribiremos cada vez que un lote necesite riego, con la cantidad de agua recomendada.</p>
+          <p>Registra tu correo y te escribiremos cada vez que un lote necesite riego, con la cantidad de agua recomendada, y cuando un viaje de jabas pase su tiempo límite rojo.</p>
           <form id="form-registro" class="formulario" novalidate>
             <label for="email">Correo electrónico</label>
             <div class="fila-form">
@@ -221,7 +285,7 @@
     </div>
   </section>
 
-  <p class="suave pequeno pie">Las lecturas de los sensores son simuladas; el diagnóstico lo calculan los modelos Random Forest del backend.</p>
+  <p class="suave pequeno pie">Las lecturas de los sensores y los marcajes de las jabas son simulados; el diagnóstico de riego lo calculan los modelos Random Forest del backend.</p>
 </main>
 <script src="/static/app.js"></script>
 </body>
