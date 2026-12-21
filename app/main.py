@@ -1,15 +1,15 @@
-"""API de RiegoIA: diagnóstico de riego con Random Forest, simulación de 6 lotes,
-avisos por correo y monitoreo del modelo."""
+"""API de RiegoIA: diagnóstico de riego con Random Forest, simulación de 6 lotes de arándano,
+trazabilidad de las jabas de cosecha a planta, avisos por correo y monitoreo del modelo."""
 import os
 import re
 import threading
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, insert, select
 
 from . import db
+from . import trazabilidad as traza
 from .correo import Notificador
 from .modelo import Diagnosticador, agua_requerida, psi
 from .simulacion import (DIAS_ARCHIVO, DIAS_GUARDADOS, LOTES, Granja, etiqueta_fecha, hm)
@@ -28,11 +29,14 @@ RE_EMAIL = re.compile(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$')
 estado_app = {}
 
 
-def _bucle(granja, detener):
+def _bucle(granja, avisos, detener):
     while not detener.is_set():
         inicio = time.monotonic()
         try:
             granja.tick()
+            with granja.lock:
+                fecha, minuto = granja.fecha, granja.minuto
+            avisos.revisar(fecha, minuto)
         except Exception as e:  # la simulación nunca debe tumbar la API
             print('Error en la simulación:', repr(e))
         detener.wait(max(0.0, 1.0 - (time.monotonic() - inicio)))
@@ -44,11 +48,13 @@ async def lifespan(app):
     diag = Diagnosticador()
     notif = Notificador()
     granja = Granja(diag, notif)
+    # se empieza a vigilar desde la hora actual: al reiniciar no se reenvían alertas ya pasadas
+    avisos = traza.AvisosTrazabilidad(notif, granja.fecha, granja.minuto)
     detener = threading.Event()
-    estado_app.update(diag=diag, notif=notif, granja=granja)
+    estado_app.update(diag=diag, notif=notif, granja=granja, avisos_traza=avisos)
     hilo = None
     if os.environ.get('RIEGOIA_SIMULACION', '1') != '0':
-        hilo = threading.Thread(target=_bucle, args=(granja, detener), daemon=True)
+        hilo = threading.Thread(target=_bucle, args=(granja, avisos, detener), daemon=True)
         hilo.start()
     yield
     detener.set()
@@ -58,7 +64,8 @@ async def lifespan(app):
 
 app = FastAPI(
     title='RiegoIA API',
-    description='Diagnóstico de necesidad de riego con dos modelos Random Forest combinados.',
+    description='Diagnóstico de necesidad de riego con dos modelos Random Forest combinados '
+                'y trazabilidad de las jabas de arándano desde la cosecha hasta la planta.',
     version='1.0.0',
     lifespan=lifespan,
 )
@@ -223,6 +230,56 @@ def dia(fecha: str):
     }
 
 
+# ---------- trazabilidad de jabas ----------
+def _dia_traza(fecha):
+    """Valida la fecha pedida y devuelve (fecha, minuto hasta el que hay marcajes, si es hoy)."""
+    g = _granja()
+    with g.lock:
+        hoy, ahora = g.fecha, g.minuto
+    if fecha is None:
+        return hoy, ahora, True
+    try:
+        d = date.fromisoformat(fecha) if re.fullmatch(r'\d{4}-\d{2}-\d{2}', fecha) else None
+    except ValueError:
+        d = None
+    if d is None:
+        raise HTTPException(400, 'Fecha con formato AAAA-MM-DD')
+    if fecha > hoy:
+        raise HTTPException(404, 'Ese día todavía no llega')
+    if (date.fromisoformat(hoy) - d).days > DIAS_GUARDADOS:
+        raise HTTPException(404, f'Solo se consultan los últimos {DIAS_GUARDADOS} días')
+    return fecha, (ahora if fecha == hoy else traza.FIN_DIA), fecha == hoy
+
+
+@app.get('/api/trazabilidad')
+def trazabilidad(fecha: Optional[str] = None, minuto: Optional[int] = Query(None, ge=0, le=1439)):
+    """Viajes del día: dónde está cada uno, alertas, tiempos por etapa y merma estimada."""
+    f, ultimo, es_hoy = _dia_traza(fecha)
+    m = ultimo if minuto is None else min(minuto, ultimo)
+    return {**traza.tablero(f, m), 'en_vivo': es_hoy and m == ultimo, 'minuto_maximo': ultimo}
+
+
+@app.get('/api/trazabilidad/buscar')
+def buscar_codigo(codigo: str = Query(..., min_length=1, max_length=40), fecha: Optional[str] = None,
+                  minuto: Optional[int] = Query(None, ge=0, le=1439)):
+    """Busca el QR de una jaba, un viaje, un pallet o una placa y devuelve la línea de tiempo del viaje.
+
+    Con minuto se ve el viaje como estaba a esa hora; solo se aplica al día pedido en fecha.
+    """
+    try:
+        tipo, fecha_codigo, _ = traza.interpretar(codigo)
+    except traza.CodigoInvalido as e:
+        raise HTTPException(400, str(e))
+    f, m, _ = _dia_traza(fecha_codigo or fecha)
+    if minuto is not None and fecha in (None, f):
+        m = min(m, minuto)
+    r = traza.buscar(codigo, f, m)
+    if not r['viajes']:
+        raise HTTPException(404, 'No hay ningún viaje con ese código' + (' ese día' if tipo == 'placa' else '')
+                            + ' (o todavía no se cosecha).')
+    return r
+
+
 # ---------- usuarios y avisos ----------
 @app.get('/api/usuarios')
 def usuarios():
@@ -246,7 +303,7 @@ def registrar(c: Correo):
     g = _granja()
     estado_app['notif'].avisar('bienvenida', 'Bienvenido a RiegoIA', [
         'Tu correo quedó registrado. Desde ahora recibirás un aviso cada vez que un lote necesite riego, '
-        'con la cantidad de agua recomendada.',
+        'con la cantidad de agua recomendada, y cada vez que un viaje de jabas pase su tiempo límite.',
         'Si no fuiste tú quien se registró, puedes darte de baja en la sección «Usuarios y avisos».'],
         hm(g.minuto), destinatarios=[email])
     return {'email': _enmascarar(email), 'mensaje': 'Registrado. Te enviamos un correo de bienvenida.'}

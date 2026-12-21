@@ -77,7 +77,7 @@
   function normalizar(l, i) {
     var meta = st.estado.lotes[i];
     return {
-      id: meta.id, nombre: meta.nombre, cultivo: meta.cultivo, ha: meta.ha,
+      id: meta.id, nombre: meta.nombre, cultivo: meta.cultivo, variedad: meta.variedad, ha: meta.ha,
       soil_moisture: l.soil_moisture, temperature: l.temperature, air_humidity: l.air_humidity,
       water_level: l.water_level, N: l.N,
       probabilidad: l.prob != null ? l.prob : l.probabilidad,
@@ -146,7 +146,7 @@
     var color = vivo ? (e.corriendo ? '#FF5A48' : '#9FB3A8') : '#F2B54A';
     $('punto-vivo').style.background = color;
     $('estado-vivo').style.color = vivo ? (e.corriendo ? '#FF9A8C' : '#9FB3A8') : '#F5C060';
-    $('t-camara').textContent = esHoy() ? 'Actividad de hoy en los cultivos' : 'Actividad del ' + dia;
+    $('t-camara').textContent = esHoy() ? 'Actividad de hoy en los lotes de arándano' : 'Actividad del ' + dia;
   }
 
   // Camiones cisterna: la fase se deduce del momento en que se enviaron (mismos tiempos que el servidor).
@@ -266,7 +266,7 @@
       if (l.estado === 'regando') extra = '<div class="regando-txt">Riego en curso · faltan ' + l.riego_restante + ' min</div>';
       return '<article class="lote e-' + l.estado + (st.sel === i ? ' sel' : '') + '">' +
         '<div class="lote-cab"><div><span class="lote-nombre">' + esc(l.nombre) + '</span><span class="lote-sub">' +
-        esc(l.cultivo) + ' · ' + l.ha + ' ha</span></div><span class="chip">' + e.etiqueta + '</span></div>' +
+        esc(l.cultivo + ' ' + l.variedad) + ' · ' + l.ha + ' ha</span></div><span class="chip">' + e.etiqueta + '</span></div>' +
         '<div class="lote-prob"><b>' + pct(l.probabilidad) + '</b><span class="suave pequeno">probabilidad de riego</span></div>' +
         '<div><div class="fila-barra"><span class="suave">Humedad del suelo</span><b>' + Math.round(l.soil_moisture) + '</b></div>' +
         '<div class="pista"><div class="relleno" style="width:' + ancho + '%"></div></div></div>' +
@@ -290,7 +290,7 @@
 
   function pintarDetalle(lotes) {
     var l = lotes[st.sel], vivo = enVivo(), e = ESTILO[l.estado];
-    $('t-detalle').textContent = l.nombre + ' · ' + l.cultivo;
+    $('t-detalle').textContent = l.nombre + ' · ' + l.cultivo + ' ' + l.variedad;
     var dia = (st.dias.filter(function (d) { return d.fecha === st.dia; })[0] || {}).etiqueta || '';
     $('detalle-nota').textContent = vivo
       ? 'Las lecturas cambian solas. Mueve un valor para probar un escenario: el diagnóstico se recalcula y la simulación sigue desde ahí.'
@@ -342,12 +342,11 @@
 
   // ---------- vista satelital (simulada) ----------
   var CULTIVO = {
-    'Espárrago': { base: '#5E9A45', oscuro: '#3E6E2C', arboles: false },
-    'Palta': { base: '#3F7F3E', oscuro: '#2A5A2A', arboles: true },
-    'Arándano': { base: '#4C7F56', oscuro: '#315A3A', arboles: false },
-    'Caña de azúcar': { base: '#79AE4A', oscuro: '#567F30', arboles: false },
-    'Uva': { base: '#6A8F3E', oscuro: '#4A6A28', arboles: true },
-    'Alcachofa': { base: '#86A267', oscuro: '#61794A', arboles: false }
+    'Biloxi': { base: '#4C7F56', oscuro: '#315A3A', arboles: false },
+    'Ventura': { base: '#45785A', oscuro: '#2C553D', arboles: false },
+    'Emerald': { base: '#5A8A52', oscuro: '#3B6236', arboles: false },
+    'Sekoya Pop': { base: '#3F7350', oscuro: '#284F35', arboles: false },
+    'Atlas Blue': { base: '#52835C', oscuro: '#355C3E', arboles: false }
   };
   var ANGULOS = [20, 0, 90, 15, 0, 75];
   var CORTO = { ok: 'Óptimo', vigilar: 'Vigilar', riego: 'Regar', regando: 'Regando' };
@@ -396,7 +395,7 @@
     var defs = '<pattern id="sat-suelo" patternUnits="userSpaceOnUse" width="46" height="46"><rect width="46" height="46" fill="#2A2619"/>' +
       '<circle cx="9" cy="11" r="1.6" fill="#363020"/><circle cx="31" cy="7" r="1.1" fill="#3A3424"/><circle cx="22" cy="30" r="2" fill="#332D1E"/><circle cx="40" cy="38" r="1.3" fill="#3A3424"/><circle cx="6" cy="40" r="1" fill="#332D1E"/></pattern>';
     st.estado.lotes.forEach(function (l, i) {
-      var c = CULTIVO[l.cultivo] || CULTIVO['Espárrago'];
+      var c = CULTIVO[l.variedad] || CULTIVO['Biloxi'];
       defs += c.arboles
         ? '<pattern id="sat-p' + i + '" patternUnits="userSpaceOnUse" width="11" height="11" patternTransform="rotate(' + ANGULOS[i] + ')"><rect width="11" height="11" fill="#3A3322"/><circle cx="5.5" cy="5.5" r="4" fill="' + c.base + '"/><circle cx="4.5" cy="4.5" r="1.6" fill="' + c.oscuro + '" opacity=".5"/></pattern>'
         : '<pattern id="sat-p' + i + '" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(' + ANGULOS[i] + ')"><rect width="7" height="7" fill="' + c.base + '"/><rect width="7" height="2.4" fill="' + c.oscuro + '"/></pattern>';
@@ -433,7 +432,7 @@
       for (var k = -diag; k < diag; k += 16) {
         lineas += '<line x1="' + (p.x0 + k) + '" y1="' + p.y0 + '" x2="' + (p.x0 + k + (p.y1 - p.y0)) + '" y2="' + p.y1 + '"/>';
       }
-      s += '<g class="parcela" id="sat-l' + i + '" data-sel="' + i + '" tabindex="0" role="button" aria-label="' + esc(l.nombre + ', ' + l.cultivo) + '">' +
+      s += '<g class="parcela" id="sat-l' + i + '" data-sel="' + i + '" tabindex="0" role="button" aria-label="' + esc(l.nombre + ', ' + l.cultivo + ' ' + l.variedad) + '">' +
         '<polygon points="' + p.puntos + '" fill="url(#sat-p' + i + ')"/>' +
         '<polygon class="seco" points="' + p.puntos + '" fill="#8A6B3F" fill-opacity="0"/>' +
         '<polygon class="tinte" points="' + p.puntos + '" fill-opacity="0"/>' +
@@ -441,7 +440,7 @@
         '<polygon class="borde" points="' + p.puntos + '" fill="none" stroke-width="3" stroke-linejoin="round"/>' +
         '<rect class="sel" x="' + (p.x0 - 5) + '" y="' + (p.y0 - 5) + '" width="' + (p.x1 - p.x0 + 10) + '" height="' + (p.y1 - p.y0 + 10) + '" rx="8" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-dasharray="6 5"/>' +
         '<g transform="translate(' + cx.toFixed(1) + ',' + cy.toFixed(1) + ')"><rect x="' + (-lw / 2) + '" y="-22" width="' + lw + '" height="44" rx="8" fill="#0E1714" fill-opacity=".82"/>' +
-        '<text y="-5" text-anchor="middle" font-size="12" font-weight="600" fill="#E7EFEA">' + esc(l.id + ' · ' + (lw < 110 ? l.cultivo.split(' ')[0] : l.cultivo)) + '</text>' +
+        '<text y="-5" text-anchor="middle" font-size="12" font-weight="600" fill="#E7EFEA">' + esc(l.id + ' · ' + (lw < 110 ? l.variedad.split(' ')[0] : l.variedad)) + '</text>' +
         '<text class="t2" y="12" text-anchor="middle" font-size="12" font-weight="600"></text></g></g>';
     });
     // camiones cisterna
@@ -572,8 +571,8 @@
     var ultimo = a.ultimo;
     if (!ultimo && st.estado) {
       var peor = st.estado.lotes.reduce(function (x, l) { return l.probabilidad > x.probabilidad ? l : x; });
-      ultimo = { asunto: peor.nombre + ' (' + peor.cultivo + ') necesita riego',
-        cuerpo: 'A las ' + st.estado.hora + ' el ' + peor.nombre + ' (' + peor.cultivo + ', ' + peor.ha + ' ha) necesita riego. Agua recomendada: ' + Math.round(peor.agua_m3) + ' m³.' };
+      ultimo = { asunto: peor.nombre + ' (' + peor.cultivo + ' ' + peor.variedad + ') necesita riego',
+        cuerpo: 'A las ' + st.estado.hora + ' el ' + peor.nombre + ' (' + peor.cultivo + ' ' + peor.variedad + ', ' + peor.ha + ' ha) necesita riego. Agua recomendada: ' + Math.round(peor.agua_m3) + ' m³.' };
     }
     if (ultimo) { $('correo-asunto').textContent = ultimo.asunto; $('correo-texto').textContent = ultimo.cuerpo; }
   }
@@ -642,6 +641,176 @@
 
   function actualizarDev() { return api('GET', '/api/monitoreo').then(pintarDev).catch(function () {}); }
 
+  // ---------- pintado: Trazabilidad ----------
+  var NIVEL = {
+    ok: { clase: 'e-ok', texto: 'A tiempo' },
+    amarillo: { clase: 'e-vigilar', texto: 'Pasó el amarillo' },
+    rojo: { clase: 'e-riego', texto: 'Pasó el rojo' }
+  };
+  var TRAZA_MIN = 300, TRAZA_MAX = 1140;   // la barra cubre de 05:00 a 19:00, cuando hay cosecha
+  st.traza = { dia: null, minuto: null, datos: null, codigo: null, pedido: 0, ciclo: 0 };
+
+  function trazaEnVivo() { return st.traza.dia === null && st.traza.minuto === null; }
+  function chipNivel(n) { var x = NIVEL[n] || NIVEL.ok; return '<span class="chip ' + x.clase + '">' + x.texto + '</span>'; }
+  function viajeCorto(codigo) { return codigo.slice(10); }   // V20261221-A1-03 -> A1-03
+
+  function rutaTraza() {
+    var p = [];
+    if (st.traza.dia) p.push('fecha=' + st.traza.dia);
+    if (st.traza.minuto !== null) p.push('minuto=' + st.traza.minuto);
+    return '/api/trazabilidad' + (p.length ? '?' + p.join('&') : '');
+  }
+
+  function actualizarTraza() {
+    var pedido = ++st.traza.pedido;
+    return api('GET', rutaTraza()).then(function (d) {
+      if (pedido !== st.traza.pedido) return;   // ya se pidió otra hora o día
+      st.traza.datos = d;
+      pintarInsigniaTraza(d);
+      if (st.tab === 'trazabilidad') pintarTraza(d);
+    }).catch(function (err) { if (st.tab === 'trazabilidad') mostrarAviso(err.message); });
+  }
+
+  function pintarInsigniaTraza(d) {
+    if (!d.en_vivo) return;
+    var n = d.kpis.en_rojo_ahora;
+    $('insignia-traza').textContent = n;
+    $('insignia-traza').hidden = !n;
+  }
+
+  function pintarSelectorTraza(d) {
+    var dias = st.dias.length ? st.dias.slice().reverse() : [{ fecha: d.fecha, etiqueta: d.fecha_etiqueta }];
+    var opciones = dias.map(function (x) { return '<option value="' + esc(x.fecha) + '">' + esc(x.etiqueta) + '</option>'; }).join('');
+    var sel = $('traza-dia');
+    if (sel.dataset.clave !== opciones) { sel.innerHTML = opciones; sel.dataset.clave = opciones; }
+    sel.value = d.fecha;
+    if (document.activeElement !== $('traza-barra')) $('traza-barra').value = Math.max(TRAZA_MIN, Math.min(TRAZA_MAX, d.minuto));
+    $('traza-hora').textContent = d.hora + (d.en_vivo ? ' · en vivo' : '');
+    $('traza-vivo').disabled = d.en_vivo;
+    $('tablero-nota').textContent = (d.en_vivo ? 'En vivo, ' : d.fecha_etiqueta + ', ') + 'a las ' + d.hora;
+  }
+
+  function tarjetaViaje(r) {
+    var x = NIVEL[r.nivel_etapa];
+    var ancho = Math.min(100, r.minutos / r.rojo * 100), marca = r.amarillo / r.rojo * 100;
+    return '<button type="button" class="viaje ' + x.clase + '" data-codigo="' + esc(r.codigo) + '">' +
+      '<span class="viaje-cab"><b>Viaje ' + esc(viajeCorto(r.codigo)) + '</b><span class="mono">' + r.minutos + ' min</span></span>' +
+      '<span class="suave pequeno">' + esc(r.variedad) + ' · ' + r.jabas + ' jabas · ' + esc(r.placa) + '</span>' +
+      '<span class="pista pista-limite" aria-hidden="true"><span class="relleno" style="width:' + ancho.toFixed(1) + '%"></span>' +
+      '<i style="left:' + marca.toFixed(1) + '%"></i></span>' +
+      '<span class="viaje-pie pequeno"><b>' + x.texto + '</b><span class="suave">límite ' + r.amarillo + ' / ' + r.rojo + ' min</span></span>' +
+      '</button>';
+  }
+
+  function pintarTraza(d) {
+    pintarSelectorTraza(d);
+    var k = d.kpis;
+    var kpis = [
+      ['Viajes en camino', k.viajes_en_curso + ' <small>· ' + (k.en_rojo_ahora
+        ? '<span style="color:#FF9A8C">' + k.en_rojo_ahora + ' en rojo</span>' : '0 en rojo') + '</small>'],
+      ['Jabas cosechadas', num(k.jabas) + ' <small>' + num(k.kg) + ' kg</small>'],
+      ['Alertas rojas', '<span style="color:' + (k.alertas_rojas ? '#FF9A8C' : '#7FE0A6') + '">' + k.alertas_rojas + '</span> <small>· ' +
+        k.alertas_amarillas + ' amarillas</small>'],
+      ['Merma estimada', num(k.merma_pct, 2) + ' <small>% · ' + num(k.kg_perdidos, 1) + ' kg</small>'],
+      ['Llegaron a tiempo', k.a_tiempo_pct === null ? '-' : num(k.a_tiempo_pct) + ' <small>% de ' + k.viajes_en_planta + '</small>'],
+      ['Cosecha a planta, promedio', k.tiempo_promedio_min === null ? '-' : num(k.tiempo_promedio_min) + ' <small>min</small>']
+    ];
+    $('kpis-traza').innerHTML = kpis.map(function (x) {
+      return '<div class="kpi"><span class="kpi-titulo">' + x[0] + '</span><span class="kpi-valor">' + x[1] + '</span></div>';
+    }).join('');
+
+    $('tablero').innerHTML = d.etapas.map(function (et) {
+      var lista = d.columnas[et.id];
+      return '<div class="columna-etapa"><div class="etapa-cab"><b>' + esc(et.nombre) + ' <span class="cuenta">' + lista.length + '</span></b>' +
+        '<span class="suave pequeno">' + esc(et.desde) + ' → ' + esc(et.hasta) + '</span>' +
+        '<span class="suave pequeno">Límite ' + et.amarillo + ' / ' + et.rojo + ' min</span></div>' +
+        (lista.length ? lista.map(tarjetaViaje).join('') : '<p class="suave pequeno vacio">Sin viajes en esta etapa.</p>') + '</div>';
+    }).join('');
+
+    $('alertas-traza').innerHTML = d.alertas.length ? d.alertas.slice(0, 40).map(function (a) {
+      return '<button type="button" class="evento" data-codigo="' + esc(a.viaje) + '"><i style="background:' +
+        (a.nivel === 'rojo' ? '#FF7A6B' : '#F2B54A') + '"></i><span class="mono">' + a.hora + '</span><span>' + esc(a.texto) +
+        '<small class="suave">' + (a.resuelta ? 'Salió de la etapa a las ' + a.resuelta_hora : 'Sigue en la etapa') + '</small></span></button>';
+    }).join('') : '<p class="suave">Sin alertas hasta esta hora.</p>';
+
+    $('tabla-tiempos').innerHTML = '<thead><tr><th>Etapa</th><th>Tramo</th><th class="num">Límite</th><th class="num">Viajes</th>' +
+      '<th class="num">Promedio</th><th class="num">Máximo</th><th class="num">Quedaron en amarillo</th><th class="num">Pasaron el rojo</th></tr></thead><tbody>' +
+      d.tiempos.map(function (t, i) {
+        var et = d.etapas[i];
+        return '<tr><td>' + esc(t.nombre) + '</td><td class="suave">' + esc(et.desde + ' → ' + et.hasta) + '</td><td class="num">' +
+          t.amarillo + ' / ' + t.rojo + ' min</td><td class="num">' + t.viajes + '</td><td class="num">' +
+          (t.promedio === null ? '-' : num(t.promedio, 1) + ' min') + '</td><td class="num">' + (t.maximo === null ? '-' : t.maximo + ' min') +
+          '</td><td class="num">' + t.sobre_amarillo + '</td><td class="num"' + (t.sobre_rojo ? ' style="color:#FF9A8C"' : '') + '>' +
+          t.sobre_rojo + '</td></tr>';
+      }).join('') + '</tbody>';
+
+    $('tabla-viajes').innerHTML = '<thead><tr><th class="num">N°</th><th>Viaje</th><th>Lote</th><th>Placa</th><th class="num">Jabas</th>' +
+      '<th>Cosecha</th><th>Dónde está</th><th class="num">Tiempo</th><th class="num">Merma</th><th>Estado</th></tr></thead><tbody>' +
+      (d.viajes.length ? d.viajes.map(function (r) {
+        var donde = r.etapa === 'planta' ? 'En planta desde ' + r.llegada : r.etapa_nombre + ' · ' + r.minutos + ' min';
+        return '<tr><td class="num">' + r.n + '</td><td><button type="button" class="enlace mono" data-codigo="' + esc(r.codigo) + '">' +
+          esc(r.codigo) + '</button></td><td>' + esc(r.lote + ' · ' + r.variedad) + '</td><td class="mono">' + esc(r.placa) +
+          '</td><td class="num">' + r.jabas + '</td><td class="mono">' + r.cosecha + '</td><td>' + esc(donde) + '</td><td class="num">' +
+          r.total_min + ' min</td><td class="num">' + num(r.merma_pct, 2) + ' %</td><td>' + chipNivel(r.nivel) + '</td></tr>';
+      }).join('') : '<tr><td colspan="10" class="suave">Todavía no se cosecha ningún viaje a esta hora.</td></tr>') + '</tbody>';
+    $('viajes-nota').textContent = d.viajes.length + ' de ' + k.viajes_dia + ' viajes del día, el más reciente arriba';
+
+    var v = d.viajes[d.viajes.length > 2 ? 2 : 0];
+    $('ejemplos-codigo').innerHTML = v ? 'Ejemplos: <span class="mono">' + esc(v.codigo) + '</span> · <span class="mono">' + esc(v.pallet) +
+      '</span> · <span class="mono">' + esc(v.placa) + '</span> · QR de jaba <span class="mono">J' + esc(v.codigo.slice(1, 9) + v.lote + v.codigo.slice(-2)) +
+      '01</span>' : '';
+  }
+
+  function lineaTiempo(v) {
+    var filas = [];
+    v.marcajes.forEach(function (mk, i) {
+      filas.push('<li class="paso' + (mk.hecho ? ' hecho' : '') + '"><span class="mono paso-hora">' + (mk.hora || '--:--') + '</span><b>' + esc(mk.nombre) + '</b></li>');
+      if (i === 4) return;
+      var et = v.etapas[i];
+      var dur = et.estado === 'pendiente' ? 'pendiente' : et.minutos + ' min' + (et.estado === 'en curso' ? ' y sigue' : '');
+      filas.push('<li class="tramo' + (et.nivel ? ' ' + NIVEL[et.nivel].clase : '') + '"><span>' + esc(et.nombre) + ': <b>' + dur + '</b>' +
+        (et.nivel ? ' ' + chipNivel(et.nivel) : '') + '<small class="suave">Límite ' + et.amarillo + ' / ' + et.rojo + ' min · ' +
+        num(et.temperatura, 1) + ' °C, ' + et.humedad + ' % de humedad, VPD ' + num(et.vpd, 2) + ' kPa</small></span></li>');
+    });
+    return '<ol class="pasos">' + filas.join('') + '</ol><p class="pequeno">Merma estimada: <b>' + num(v.merma_pct, 2) + ' %</b> (' +
+      num(v.merma_kg, 2) + ' kg de ' + num(v.kg, 1) + ' kg). Jabas <span class="mono">' + esc(v.qr_desde) + '</span> a <span class="mono">' +
+      esc(v.qr_hasta) + '</span> · pallet <span class="mono">' + esc(v.pallet) + '</span> · placa <span class="mono">' + esc(v.placa) + '</span></p>';
+  }
+
+  function pintarResultado(r, silencioso) {
+    var abiertos = [].slice.call($('resultado').querySelectorAll('details[open]')).map(function (x) { return x.dataset.codigo; });
+    var cab = '';
+    if (r.tipo === 'jaba') {
+      cab = '<p class="pequeno">Jaba ' + r.jaba.numero + ' de ' + r.jaba.de + ' (' + num(r.jaba.kg, 1) + ' kg) · QR <span class="mono">' + esc(r.jaba.qr) + '</span></p>';
+    } else if (r.tipo === 'placa') {
+      cab = '<p class="pequeno">' + r.viajes.length + (r.viajes.length === 1 ? ' viaje' : ' viajes') + ' de la placa <span class="mono">' +
+        esc(r.codigo) + '</span> el ' + esc(r.fecha_etiqueta) + '.</p>';
+    }
+    $('resultado').innerHTML = cab + r.viajes.map(function (v, i) {
+      var abierto = silencioso && abiertos.length ? abiertos.indexOf(v.codigo) >= 0 : i === 0;
+      var donde = v.etapa === 'planta' ? 'en planta desde ' + v.llegada : v.etapa_nombre.toLowerCase() + ', ' + v.minutos + ' min';
+      return '<details class="recorrido" data-codigo="' + esc(v.codigo) + '"' + (abierto ? ' open' : '') + '><summary><b class="mono">' +
+        esc(v.codigo) + '</b><span class="suave pequeno">' + esc(v.lote_nombre + ' · ' + v.variedad) + ' · ' + v.jabas + ' jabas · ' +
+        esc(donde) + '</span>' + chipNivel(v.nivel) + '</summary>' + lineaTiempo(v) + '</details>';
+    }).join('');
+  }
+
+  function buscarCodigo(codigo, desplazar, silencioso) {
+    var d = st.traza.datos, p = ['codigo=' + encodeURIComponent(codigo)];
+    if (d && !d.en_vivo) p.push('fecha=' + d.fecha, 'minuto=' + d.minuto);
+    return api('GET', '/api/trazabilidad/buscar?' + p.join('&')).then(function (r) {
+      st.traza.codigo = codigo;
+      if (!silencioso) mensaje('msg-buscar', '', true);
+      pintarResultado(r, silencioso);
+      if (desplazar) $('t-buscar').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }).catch(function (err) {
+      if (silencioso) return;
+      st.traza.codigo = null;
+      $('resultado').innerHTML = '';
+      mensaje('msg-buscar', err.message, false);
+    });
+  }
+
   // ---------- sondeo del estado ----------
   function actualizarEstado() {
     return api('GET', '/api/estado').then(function (e) {
@@ -675,8 +844,12 @@
     if (!b) return;
     st.tab = b.dataset.tab;
     document.querySelectorAll('[data-tab]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
-    ['campos', 'usuarios', 'dev'].forEach(function (t) { $('vista-' + t).hidden = t !== st.tab; });
+    ['campos', 'trazabilidad', 'usuarios', 'dev'].forEach(function (t) { $('vista-' + t).hidden = t !== st.tab; });
     if (st.tab === 'campos') pintarCampos();
+    if (st.tab === 'trazabilidad') {
+      if (st.traza.datos) pintarTraza(st.traza.datos);
+      actualizarTraza();
+    }
     if (st.tab === 'usuarios') actualizarUsuarios();
     if (st.tab === 'dev') actualizarDev();
   });
@@ -807,6 +980,36 @@
       .catch(function (err) { mensaje('msg-prueba', err.message, false); });
   });
 
+  $('traza-dia').addEventListener('change', function (ev) {
+    st.traza.dia = ev.target.value === hoy() ? null : ev.target.value;
+    st.traza.minuto = null;
+    actualizarTraza();
+  });
+  var esperaTraza = null;
+  $('traza-barra').addEventListener('input', function (ev) {
+    var d = st.traza.datos;
+    if (!d) return;
+    var v = Number(ev.target.value), esHoyTraza = d.fecha === hoy();
+    st.traza.dia = esHoyTraza ? null : d.fecha;
+    st.traza.minuto = esHoyTraza && v >= d.minuto_maximo ? null : v;
+    $('traza-hora').textContent = hm(st.traza.minuto === null ? d.minuto_maximo : v) + (st.traza.minuto === null ? ' · en vivo' : '');
+    clearTimeout(esperaTraza);
+    esperaTraza = setTimeout(actualizarTraza, 120);
+  });
+  $('traza-vivo').addEventListener('click', function () { st.traza.dia = null; st.traza.minuto = null; actualizarTraza(); });
+  $('vista-trazabilidad').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-codigo]');
+    if (!b || b.tagName === 'DETAILS') return;
+    $('codigo').value = b.dataset.codigo;
+    buscarCodigo(b.dataset.codigo, true);
+  });
+  $('form-buscar').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var codigo = $('codigo').value.trim();
+    if (!codigo) { mensaje('msg-buscar', 'Escribe un código para buscar.', false); return; }
+    buscarCodigo(codigo, false);
+  });
+
   $('modos').addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-modo]');
     if (!b) return;
@@ -833,12 +1036,20 @@
 
   // ---------- arranque ----------
   aplicarModo();
-  actualizarEstado().then(cargarDias);
+  actualizarEstado().then(cargarDias).then(actualizarTraza);
   api('GET', '/api/usuarios').then(pintarUsuarios).catch(function () {});
   setInterval(actualizarEstado, 1000);
   setInterval(function () {
     if (document.hidden) return;
     if (st.tab === 'usuarios') actualizarUsuarios();
     if (st.tab === 'dev') actualizarDev();
+    if (st.tab === 'trazabilidad') {
+      if (trazaEnVivo()) {
+        actualizarTraza();
+        if (st.traza.codigo) buscarCodigo(st.traza.codigo, false, true);
+      }
+    } else if (++st.traza.ciclo % 5 === 0 && trazaEnVivo()) {
+      actualizarTraza();   // mantiene al día la insignia de viajes en rojo
+    }
   }, 3000);
 })();

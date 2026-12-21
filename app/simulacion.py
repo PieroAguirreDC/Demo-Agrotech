@@ -1,4 +1,4 @@
-"""Simulación de un fundo con 6 lotes y sensores que generan lecturas realistas.
+"""Simulación de un fundo de arándano con 6 lotes y sensores que generan lecturas realistas.
 
 Cada minuto simulado se actualizan las variables de cada lote (temperatura con ciclo
 diario, humedad del aire, humedad del suelo que baja con el calor y sube al regar).
@@ -22,13 +22,14 @@ PASO = 10                       # minutos simulados entre diagnósticos
 DIAS_ARCHIVO = 6                # días de archivo que se generan en el primer arranque
 DIAS_GUARDADOS = 90             # días que se conservan; los nuevos se van agregando cada día
 
+# Todos los lotes son de arándano; cambian la variedad, el área y cuánto se secan con el calor.
 LOTES = [
-    {'id': 'A1', 'nombre': 'Lote A1', 'cultivo': 'Espárrago', 'ha': 2.5, 'base': 24, 'tasa': 1.0, 'suelo': 720, 'agua': 92, 'n': 240},
-    {'id': 'A2', 'nombre': 'Lote A2', 'cultivo': 'Palta', 'ha': 3.0, 'base': 22, 'tasa': 0.8, 'suelo': 780, 'agua': 88, 'n': 210},
-    {'id': 'B1', 'nombre': 'Lote B1', 'cultivo': 'Arándano', 'ha': 1.8, 'base': 23, 'tasa': 1.25, 'suelo': 760, 'agua': 95, 'n': 230},
-    {'id': 'B2', 'nombre': 'Lote B2', 'cultivo': 'Caña de azúcar', 'ha': 4.2, 'base': 26, 'tasa': 1.1, 'suelo': 740, 'agua': 80, 'n': 255},
-    {'id': 'C1', 'nombre': 'Lote C1', 'cultivo': 'Uva', 'ha': 2.0, 'base': 25, 'tasa': 0.9, 'suelo': 800, 'agua': 90, 'n': 200},
-    {'id': 'C2', 'nombre': 'Lote C2', 'cultivo': 'Alcachofa', 'ha': 1.5, 'base': 20, 'tasa': 0.7, 'suelo': 770, 'agua': 85, 'n': 225},
+    {'id': 'A1', 'nombre': 'Lote A1', 'cultivo': 'Arándano', 'variedad': 'Biloxi', 'ha': 2.5, 'base': 24, 'tasa': 1.0, 'suelo': 720, 'agua': 92, 'n': 240},
+    {'id': 'A2', 'nombre': 'Lote A2', 'cultivo': 'Arándano', 'variedad': 'Ventura', 'ha': 3.0, 'base': 22, 'tasa': 0.8, 'suelo': 780, 'agua': 88, 'n': 210},
+    {'id': 'B1', 'nombre': 'Lote B1', 'cultivo': 'Arándano', 'variedad': 'Emerald', 'ha': 1.8, 'base': 23, 'tasa': 1.25, 'suelo': 760, 'agua': 95, 'n': 230},
+    {'id': 'B2', 'nombre': 'Lote B2', 'cultivo': 'Arándano', 'variedad': 'Sekoya Pop', 'ha': 4.2, 'base': 26, 'tasa': 1.1, 'suelo': 740, 'agua': 80, 'n': 255},
+    {'id': 'C1', 'nombre': 'Lote C1', 'cultivo': 'Arándano', 'variedad': 'Atlas Blue', 'ha': 2.0, 'base': 25, 'tasa': 0.9, 'suelo': 800, 'agua': 90, 'n': 200},
+    {'id': 'C2', 'nombre': 'Lote C2', 'cultivo': 'Arándano', 'variedad': 'Ventura', 'ha': 1.5, 'base': 20, 'tasa': 0.7, 'suelo': 770, 'agua': 85, 'n': 225},
 ]
 
 # Reservorio compartido del fundo. Solo se llena cuando llegan los camiones cisterna.
@@ -375,9 +376,9 @@ class Granja:
         l, meta = self.lotes[i], LOTES[i]
         m3 = round(l['m3'])
         self._evento(i, 'alerta', f"{meta['nombre']} necesita riego: {m3} m³")
-        asunto = f"{meta['nombre']} ({meta['cultivo']}) necesita riego"
+        asunto = f"{meta['nombre']} ({meta['cultivo']} {meta['variedad']}) necesita riego"
         parrafos = [f"A las {hm(self.minuto)} del {etiqueta_fecha(self.fecha)}, el {meta['nombre']} "
-                    f"({meta['cultivo']}, {meta['ha']} ha) necesita riego.",
+                    f"({meta['cultivo']} {meta['variedad']}, {meta['ha']} ha) necesita riego.",
                     f"Agua recomendada: {m3} m³ ({l['mm']:.1f} mm). Probabilidad de riego: {round(l['prob'] * 100)} %."]
         if self.notif.avisar('alerta', asunto, parrafos, hm(self.minuto)) is not None:
             self.aviso_id += 1
@@ -453,7 +454,8 @@ class Granja:
     # ---------- lecturas para la API ----------
     def lote_publico(self, i, l):
         meta = LOTES[i]
-        return {'id': meta['id'], 'nombre': meta['nombre'], 'cultivo': meta['cultivo'], 'ha': meta['ha'],
+        return {'id': meta['id'], 'nombre': meta['nombre'], 'cultivo': meta['cultivo'], 'variedad': meta['variedad'],
+                'ha': meta['ha'],
                 'soil_moisture': round(l['soil'], 1), 'temperature': round(l['temp'], 1),
                 'air_humidity': round(l['hum'], 1), 'water_level': round(l['water'], 1), 'N': round(l['n'], 1),
                 'probabilidad': round(l['prob'], 4), 'prob_suelo': round(l['ps'], 4),
