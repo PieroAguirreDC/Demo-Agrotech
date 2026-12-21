@@ -202,7 +202,13 @@ def test_reservorio_bajo_envia_camiones(cliente):
     avanzar(granja, 60)                          # termina la descarga en un solo viaje
     e = cliente.get('/api/estado').json()
     assert e['reservorio']['nivel'] > 80
-    assert [x['tipo'] for x in e['eventos'] if x['lote'] == -1][:2] == ['abastecimiento', 'camiones']
+    # Se leen de la base: si la prueba cruza la medianoche, los eventos del día anterior salen de /api/estado
+    from sqlalchemy import select
+    from app import db
+    with db.engine.begin() as cx:
+        tipos = [r[0] for r in cx.execute(select(db.eventos.c.tipo).where(db.eventos.c.lote == -1)
+                                          .order_by(db.eventos.c.id.desc()).limit(2))]
+    assert tipos == ['abastecimiento', 'camiones']
 
 
 def test_reservorio_no_se_llena_sin_camiones(cliente):
