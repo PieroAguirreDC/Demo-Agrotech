@@ -260,13 +260,19 @@ def trazabilidad(fecha: Optional[str] = None, minuto: Optional[int] = Query(None
 
 
 @app.get('/api/trazabilidad/buscar')
-def buscar_codigo(codigo: str = Query(..., min_length=1, max_length=40), fecha: Optional[str] = None):
-    """Busca el QR de una jaba, un viaje, un pallet o una placa y devuelve la línea de tiempo del viaje."""
+def buscar_codigo(codigo: str = Query(..., min_length=1, max_length=40), fecha: Optional[str] = None,
+                  minuto: Optional[int] = Query(None, ge=0, le=1439)):
+    """Busca el QR de una jaba, un viaje, un pallet o una placa y devuelve la línea de tiempo del viaje.
+
+    Con minuto se ve el viaje como estaba a esa hora; solo se aplica al día pedido en fecha.
+    """
     try:
         tipo, fecha_codigo, _ = traza.interpretar(codigo)
     except traza.CodigoInvalido as e:
         raise HTTPException(400, str(e))
     f, m, _ = _dia_traza(fecha_codigo or fecha)
+    if minuto is not None and fecha in (None, f):
+        m = min(m, minuto)
     r = traza.buscar(codigo, f, m)
     if not r['viajes']:
         raise HTTPException(404, 'No hay ningún viaje con ese código' + (' ese día' if tipo == 'placa' else '')

@@ -359,6 +359,20 @@ def test_buscar_por_jaba_viaje_pallet_y_placa(cliente):
     assert v['codigo'] in [x['codigo'] for x in placa['viajes']]
 
 
+def test_buscar_un_viaje_a_una_hora_del_dia(cliente):
+    from app import trazabilidad as traza
+    ayer = _ayer()
+    v = traza.viajes_del_dia(ayer)[10]
+    m = v['marcas'][2] + 1                                   # recién llegado al acopio
+    r = cliente.get('/api/trazabilidad/buscar', params={'codigo': v['codigo'], 'fecha': ayer, 'minuto': m}).json()
+    viaje = r['viajes'][0]
+    assert viaje['etapa'] == 'acopio' and viaje['minutos'] == 1
+    assert [x['hecho'] for x in viaje['marcajes']] == [True, True, True, False, False]
+    assert [x['estado'] for x in viaje['etapas']] == ['hecha', 'hecha', 'en curso', 'pendiente']
+    antes = {'codigo': v['codigo'], 'fecha': ayer, 'minuto': v['marcas'][0] - 1}
+    assert cliente.get('/api/trazabilidad/buscar', params=antes).status_code == 404
+
+
 def test_buscar_codigos_que_no_existen(cliente):
     ymd = _ayer().replace('-', '')
     assert cliente.get('/api/trazabilidad/buscar', params={'codigo': 'hola'}).status_code == 400
